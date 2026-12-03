@@ -7,6 +7,8 @@
 //   .collab/requests/<id>.json  comments / edit requests sent from the app
 //   .collab/watcher.json      heartbeat of the chat watcher script
 //   .collab/conflicts/        user text that could not be saved because the file changed underneath
+//   .collab/baseline/<file>   optional reference version (e.g. the submitted paper); the app shows every
+//                             change relative to it. .collab/baseline/meta.json: { <file>: {label, source, setAt} }
 
 const fs = require('fs');
 const path = require('path');
@@ -45,6 +47,8 @@ const reqDir = (p) => path.join(collabDir(p), 'requests');
 const watcherFile = (p) => path.join(collabDir(p), 'watcher.json');
 const filePath = (p, f) => path.join(projDir(p), checkFile(f));
 const basePath = (p, f) => path.join(collabDir(p), 'base', checkFile(f));
+const baselinePath = (p, f) => path.join(collabDir(p), 'baseline', checkFile(f));
+const baselineMetaFile = (p) => path.join(collabDir(p), 'baseline', 'meta.json');
 
 function exists(p) {
   return fs.existsSync(projDir(p));
@@ -119,6 +123,12 @@ function renameFile(p, from, to) {
   fs.renameSync(src, dst);
   const b = basePath(p, from);
   if (fs.existsSync(b)) fs.renameSync(b, basePath(p, to));
+  const bl = baselinePath(p, from);
+  if (fs.existsSync(bl)) {
+    fs.renameSync(bl, baselinePath(p, to));
+    const meta = readJSON(baselineMetaFile(p), {});
+    if (meta[from]) { meta[to] = meta[from]; delete meta[from]; atomicWrite(baselineMetaFile(p), JSON.stringify(meta, null, 2)); }
+  }
   for (const r of listRequests(p)) if (r.file === from) { r.file = to; saveRequest(p, r); }
 }
 function readDoc(p, f) {
@@ -136,6 +146,25 @@ function writeDoc(p, f, base, current) {
   atomicWrite(filePath(p, f), current);
   atomicWrite(basePath(p, f), base);
 }
+// ---------- baseline: a fixed reference version that every change is compared against ----------
+function readBaseline(p, f) {
+  const text = readText(baselinePath(p, f));
+  if (text == null) return null;
+  const meta = readJSON(baselineMetaFile(p), {})[f] || {};
+  return { text, label: meta.label || 'Baseline', source: meta.source || null, setAt: meta.setAt || null };
+}
+function setBaseline(p, f, text, { label, source } = {}) {
+  atomicWrite(baselinePath(p, f), text);
+  const meta = readJSON(baselineMetaFile(p), {});
+  meta[f] = { label: label || 'Baseline', source: source || null, setAt: Date.now() };
+  atomicWrite(baselineMetaFile(p), JSON.stringify(meta, null, 2));
+}
+function clearBaseline(p, f) {
+  fs.rmSync(baselinePath(p, f), { force: true });
+  const meta = readJSON(baselineMetaFile(p), {});
+  if (meta[f]) { delete meta[f]; atomicWrite(baselineMetaFile(p), JSON.stringify(meta, null, 2)); }
+}
+
 function saveConflict(p, f, content) {
   const rel = path.join('.collab', 'conflicts', `${f.replace(/\.(md|tex)$/, '')}-${new Date().toISOString().replace(/[:.]/g, '-')}${f.endsWith('.tex') ? '.tex' : '.md'}`);
   atomicWrite(path.join(projDir(p), rel), content);
@@ -326,6 +355,7 @@ module.exports = {
   httpErr, checkName, checkFile, projDir, collabDir, watcherFile, exists, requireProject,
   atomicWrite, readText, readJSON, hash, newId,
   listProjects, listFiles, createProject, createFile, renameFile, readDoc, writeDoc, saveConflict,
+  baselinePath, readBaseline, setBaseline, clearBaseline,
   listRequests, getRequest, saveRequest, deleteRequest,
   pidAlive, watchStatus,
 };

@@ -10,6 +10,8 @@
 //   node app/cli.js create <project> --git <url>  create a project by cloning a git repository
 //   node app/cli.js git <project> status|sync|init|connect <url>|auto on|off
 //   node app/cli.js conflict <project> <file>  show base / local / remote versions of a conflicted file
+//   node app/cli.js baseline <project> <file> [--current | --git <rev> | --from <path> | --clear] [--label "name"] [--all]
+//                                             show or set the baseline version that changes are displayed against
 //   node app/cli.js compile <project> <file.tex>  compile LaTeX to projects/<project>/build/<file>.pdf
 //   node app/cli.js requests <project>        list open requests
 //   node app/cli.js list                      list projects and their watch status
@@ -261,6 +263,30 @@ async function main() {
       show('LOCAL (this computer — currently in the file)', v.ours);
       show('REMOTE (origin)', v.theirs);
       console.log(`Write the merged result into ${L.projDir(p)}/${f}`);
+      break;
+    }
+    case 'baseline': {
+      const opts = {}, pos = [];
+      for (let i = 0; i < args.length; i++) {
+        if (['--git', '--from', '--label'].includes(args[i])) opts[args[i].slice(2)] = args[++i];
+        else if (['--current', '--clear', '--all'].includes(args[i])) opts[args[i].slice(2)] = true;
+        else pos.push(args[i]);
+      }
+      const [p, f] = pos;
+      if (!p || !f) die('Usage: baseline <project> <file> [--current | --git <rev> | --from <path> | --clear] [--label "name"] [--all]');
+      L.requireProject(p);
+      const files = opts.all ? L.listFiles(p) : [L.checkFile(f)];
+      for (const x of files) {
+        if (opts.clear) { L.clearBaseline(p, x); console.log(`Baseline of ${x} removed.`); continue; }
+        let text = null, source = null;
+        if (opts.current) { text = L.readDoc(p, x).base; source = 'snapshot'; }
+        else if (opts.git) { text = await Git.fileAt(p, opts.git, x); source = `git:${opts.git}`; if (text == null) { console.log(`${x} is not in ${opts.git}; skipped.`); continue; } }
+        else if (opts.from) { text = require('fs').readFileSync(path.resolve(opts.from), 'utf8'); source = path.basename(opts.from); }
+        if (text != null) { L.setBaseline(p, x, text, { label: opts.label || 'Baseline', source }); console.log(`Baseline of ${x} set (${source}).`); }
+        const bl = L.readBaseline(p, x);
+        if (!bl) { console.log(`${x}: no baseline.`); continue; }
+        console.log(`${x}: baseline "${bl.label}"${bl.source ? ` (${bl.source})` : ''}${bl.setAt ? `, set ${new Date(bl.setAt).toISOString()}` : ''}\n  text: ${L.baselinePath(p, x)}`);
+      }
       break;
     }
     case 'compile': {

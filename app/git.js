@@ -314,6 +314,26 @@ async function conflictVersions(p, f) {
   return { base: await show(1), ours: await show(2), theirs: await show(3) };
 }
 
+// Recent commits (for choosing a baseline), newest first. With `f`: only commits that touched that file.
+async function log(p, f = null, n = 60) {
+  if (!isRepo(p) || !(await hasCommits(L.projDir(p)))) return [];
+  const args = ['log', `-n${n}`, '--date=iso-strict', '--format=%H%x1f%h%x1f%ad%x1f%an%x1f%s%x1f%D'];
+  if (f) args.push('--', L.checkFile(f));
+  const r = await git(L.projDir(p), args, { allowFail: true });
+  return r.out.split('\n').filter(Boolean).map((l) => {
+    const [rev, short, date, author, subject, refs] = l.split('\x1f');
+    return { rev, short, date, author, subject, refs: refs || '' };
+  });
+}
+// A file's text at a commit (null if it did not exist there). `rev` may be a hash, tag or branch.
+async function fileAt(p, rev, f) {
+  L.checkFile(f);
+  rev = String(rev || '').trim();
+  if (!rev || rev.startsWith('-') || !/^[\w./~^@{}-]+$/.test(rev)) throw L.httpErr(400, 'Invalid revision');
+  const r = await git(L.projDir(p), ['show', `${rev}:${f}`], { allowFail: true });
+  return r.code === 0 ? r.out : null;
+}
+
 // ---------- automatic sync (runs inside the web server, no Claude involved) ----------
 const lastEdit = new Map();
 const lastAttempt = new Map();
@@ -340,4 +360,4 @@ function startAutoSync() {
   }, 5000);
 }
 
-module.exports = { status, cachedStatus, init, connect, clone, sync, setAuthor, completeMerge, abortMerge, conflictVersions, noteEdit, startAutoSync, readCfg, updateCfg, isRepo };
+module.exports = { status, cachedStatus, init, connect, clone, sync, setAuthor, completeMerge, abortMerge, conflictVersions, log, fileAt, noteEdit, startAutoSync, readCfg, updateCfg, isRepo };

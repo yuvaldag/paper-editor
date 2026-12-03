@@ -13,7 +13,7 @@
     <div class="brand">Paper Editor</div>
     <div class="section-title">Projects <button id="newProject" class="icon" title="New project">+</button></div>
     <ul id="projectList" class="nav"></ul>
-    <div class="section-title" id="filesTitle">Files <button id="newFile" class="icon" title="New file">+</button></div>
+    <div class="section-title" id="filesTitle">Files <span class="ft-btns"><button id="baselineBtn" class="icon" hidden>⇆</button><button id="newFile" class="icon" title="New file">+</button></span></div>
     <ul id="fileList" class="nav"></ul>
     <div class="section-title" id="gitTitle" hidden>Git <button id="gitSettingsBtn" class="icon" title="Git settings">⚙</button></div>
     <div id="gitPanel"></div>
@@ -69,6 +69,18 @@
       <button id="acceptAll" class="ghost">Accept all</button>
     </div>
 
+    <div id="baselineBar" hidden>
+      <span class="bl-title">⇆ <b id="blCount">0 changes</b> since <a id="blLabel"></a></span>
+      <button id="blPrev" class="ghost" title="Previous change since the baseline">↑</button>
+      <button id="blNext" class="ghost" title="Next change since the baseline">↓</button>
+      <span class="bl-legend" title="How changes are shown">
+        <span class="lg"><span class="lg-bl">new</span> <span class="lg-bl-del">old</span> since baseline</span>
+        <span class="lg"><span class="lg-cl">Claude</span> pending</span>
+      </span>
+      <div class="spacer"></div>
+      <button id="blChange" class="ghost" title="Choose another baseline, or remove it">Baseline…</button>
+      <button id="blHide" class="ghost" title="Hide the comparison (⇆ Baseline in the toolbar shows it again)">Hide</button>
+    </div>
     <div id="texErrors" hidden></div>
     <div id="workspace"><div id="editorHost"></div><div id="pdfPane" hidden><iframe id="pdfFrame" title="Compiled PDF"></iframe><div id="pdfEmpty">Compile to see the PDF.</div></div></div>
     <div id="empty" hidden>
@@ -140,6 +152,32 @@
     <label class="field">Commit author email<input name="authorEmail" autocomplete="off"></label>
     <button type="button" data-act="author">Save author</button>
     <div class="dlg-actions"><button value="close" class="primary">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="baselineDlg">
+  <form method="dialog">
+    <h3>Baseline for <span class="dlg-file"></span></h3>
+    <p class="hint">The editor shows every difference from the baseline in <span class="lg-bl">teal</span>: new text underlined,
+      removed text <span class="lg-bl-del">struck through</span>, a bar in the margin. Claude's pending changes keep their
+      green / red highlight until you accept or reject them; once accepted they turn into teal changes against the baseline.</p>
+    <p class="bl-current"></p>
+    <label class="radio"><input type="radio" name="src" value="accepted" checked> The text as it is now <span class="muted">(track changes from here on)</span></label>
+    <label class="radio" data-src="git"><input type="radio" name="src" value="git"> A git commit</label>
+    <label class="field" data-show-src="git"><select name="rev"></select></label>
+    <label class="radio"><input type="radio" name="src" value="text"> Another file <span class="muted">(e.g. the submitted version)</span></label>
+    <div data-show-src="text" class="bl-text">
+      <input type="file" name="upload" accept=".tex,.md,.txt,text/*">
+      <textarea name="paste" rows="5" placeholder="…or paste the baseline's source here"></textarea>
+    </div>
+    <label class="field">Name<input name="label" placeholder="e.g. Submitted version" autocomplete="off"></label>
+    <label class="radio bl-all"><input type="checkbox" name="all"> Same for all files of this project</label>
+    <div class="dlg-actions">
+      <button type="button" class="danger ghost" data-act="remove">Remove baseline</button>
+      <div class="spacer"></div>
+      <button type="button" class="ghost" data-act="cancel">Cancel</button>
+      <button type="button" class="primary" data-act="set">Set baseline</button>
+    </div>
   </form>
 </dialog>
 

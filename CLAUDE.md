@@ -69,6 +69,13 @@ the watcher then wakes you with a `type=merge` request listing the conflicted fi
 Other git commands: `node app/cli.js git "X" status|sync|init|connect <url>|auto on|off`,
 and `node app/cli.js create "X" --git <url>` creates a project by cloning a repository.
 
+## Baseline (comparison version)
+A file can have a *baseline*: a fixed reference version (e.g. the submitted paper) that the app compares
+against, showing every difference in teal separately from your pending changes (green/red). It lives at
+`projects/X/.collab/baseline/<file>` — read it (never edit it by hand) when the user asks what changed since the
+baseline, or to restore / reword something relative to it. Set or inspect it with
+`node app/cli.js baseline "X" <file> [--current | --git <rev> | --from <path> | --clear] [--label "name"] [--all]`.
+
 ## Messaging the user
 You may message the user on your own whenever you feel the need: a clarifying question before
 a big edit, a heads-up about an inconsistency you noticed, a suggestion. Use judgment, don't spam.

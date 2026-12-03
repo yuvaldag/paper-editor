@@ -396,6 +396,64 @@ const reviewField = StateField.define({
   provide: (f) => EditorView.decorations.from(f, (v) => (v ? v.deco : Decoration.none)),
 });
 
+// ---------- changes relative to the baseline (a fixed reference version) ----------
+// Drawn differently from Claude's pending changes: no fill, a teal underline for text that is new since the
+// baseline, the baseline's removed text struck through in small grey, and a teal bar in the left margin.
+const setBaselineEffect = StateEffect.define();
+const BL_SHORT = 90;
+class BlDelWidget extends WidgetType {
+  // block: whole lines of the baseline were removed -> shown as a line of their own
+  constructor(text, idx, block = false) { super(); this.text = text; this.idx = idx; this.block = block; }
+  eq(o) { return o.text === this.text && o.idx === this.idx && o.block === this.block; }
+  toDOM() {
+    const s = document.createElement(this.block ? 'div' : 'span');
+    s.className = this.block ? 'cm-bl-del cm-bl-del-block' : 'cm-bl-del';
+    s.dataset.b = this.idx;
+    // inline: show removed line breaks as ¶ so the surrounding line isn't broken apart
+    const t = this.block ? this.text.replace(/^\n+|\s+$/g, '') : this.text.replace(/[ \t]*\n+[ \t]*/g, ' ¶ ').replace(/^ | $/g, '');
+    if (/^\s+$/.test(t)) {
+      s.classList.add('cm-bl-del-ws');
+      s.textContent = t.includes('\n') ? '¶' : '·';
+      s.title = t.includes('\n') ? 'A line break of the baseline was removed here' : 'A space of the baseline was removed here';
+      return s;
+    }
+    if (t.length <= BL_SHORT) { s.textContent = t; return s; }
+    const head = document.createElement('span');
+    head.textContent = t.slice(0, 60).replace(/\s+\S*$/, '') + ' … ';
+    const more = document.createElement('button');
+    more.className = 'cm-bl-more';
+    const words = t.trim().split(/\s+/).length;
+    more.textContent = `${words} words removed`;
+    more.title = 'Show the whole removed passage';
+    more.addEventListener('mousedown', (e) => e.preventDefault());
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = s.classList.toggle('open');
+      head.textContent = open ? t : t.slice(0, 60).replace(/\s+\S*$/, '') + ' … ';
+      more.textContent = open ? 'collapse' : `${words} words removed`;
+    });
+    s.append(head, more);
+    return s;
+  }
+  ignoreEvent(e) { return e.type === 'mousedown' || e.type === 'click'; }
+}
+const baselineField = StateField.define({
+  create: () => null,
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setBaselineEffect)) return e.value;
+    if (v && tr.docChanged)
+      return {
+        deco: v.deco.map(tr.changes),
+        items: v.items.map((it) => {
+          const from = tr.changes.mapPos(it.from, 1), to = Math.max(from, tr.changes.mapPos(it.to, -1));
+          return { ...it, from, to };
+        }),
+      };
+    return v;
+  },
+  provide: (f) => EditorView.decorations.from(f, (v) => (v ? v.deco : Decoration.none)),
+});
+
 // ---------- comment / message highlights ----------
 const setAnnotationsEffect = StateEffect.define();
 const annotationsField = StateField.define({
@@ -1539,7 +1597,7 @@ const highlight = HighlightStyle.define([
 
 const mdLanguage = [markdown({ base: markdownLanguage, extensions: [MathExt] }), syntaxHighlighting(highlight)];
 
-function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl, onBlocked } = {}) {
+function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl, onBlocked, baselineLabel } = {}) {
   assetUrlFn = assetUrl || null;
   blockedFn = onBlocked || null;
   const previewConf = new Compartment();
@@ -1561,6 +1619,7 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
         drawSelection(),
         EditorView.lineWrapping,
         langConf.of(mdLanguage),
+        baselineField,
         reviewField,
         annotationsField,
         previewConf.of(livePreview),
@@ -1594,11 +1653,14 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
     noteSent: '<span class="lbl">Instruction · sent</span><button data-act="reject" class="no">✕ Delete</button>',
   };
   view.dom.addEventListener('mouseover', (e) => {
-    const el = e.target.closest && e.target.closest('[data-h], .cm-sug-ins, .cm-sug-del, .cm-note, .cm-note-tag');
+    // Claude's changes and the user's suggestions / instructions take precedence over baseline changes.
+    let el = e.target.closest && e.target.closest('[data-h], .cm-sug-ins, .cm-sug-del, .cm-note, .cm-note-tag');
+    if (!el || !view.dom.contains(el)) el = e.target.closest && e.target.closest('[data-b]');
     if (!el || !view.dom.contains(el)) return scheduleHide();
     clearTimeout(hideT);
     let target;
     if (el.dataset.h != null) target = { kind: 'hunk', idx: +el.dataset.h };
+    else if (el.dataset.b != null) target = { kind: 'base', idx: +el.dataset.b };
     else {
       let pos;
       try { pos = view.posAtDOM(el); } catch { return; }
@@ -1619,13 +1681,24 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
     clearHover();
     tipTarget = target;
     if (target.kind === 'hunk') view.dom.querySelectorAll(`[data-h="${target.idx}"]`).forEach((x) => x.classList.add('cm-hovered'));
+    else if (target.kind === 'base') view.dom.querySelectorAll(`[data-b="${target.idx}"]`).forEach((x) => x.classList.add('cm-bl-hovered'));
     else el.classList.add('cm-hovered');
-    tip.innerHTML = BTN[target.kind];
+    tip.innerHTML = target.kind === 'base' ? baseTipHTML(target.idx) : BTN[target.kind];
+    tip.classList.toggle('base', target.kind === 'base');
     tip.hidden = false;
     const r = el.getClientRects()[0] || el.getBoundingClientRect();
     const top = r.top - tip.offsetHeight - 6;
     tip.style.top = `${top < 6 ? r.bottom + 6 : top}px`;
     tip.style.left = `${Math.max(6, Math.min(x - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 6))}px`;
+  }
+  function baseTipHTML(idx) {
+    const v = view.state.field(baselineField, false);
+    const it = v && v.items.find((x) => x.idx === idx);
+    const lbl = escHtml((baselineLabel && baselineLabel()) || 'baseline');
+    if (!it) return `<span class="lbl">Changed since ${lbl}</span>`;
+    const kind = it.del && it.to > it.from ? 'Rewritten' : it.del ? 'Removed' : 'Added';
+    const was = it.del.trim() ? `<span class="was" title="${escHtml(it.del)}">was: “${escHtml(it.del.length > 70 ? it.del.slice(0, 70) + '…' : it.del)}”</span>` : '';
+    return `<span class="lbl">${kind} since ${lbl}</span>${kind !== 'Removed' ? was : ''}<button data-act="revert" class="revert" title="Put the baseline's text back here">↶ Revert to ${lbl}</button>`;
   }
   view.dom.addEventListener('mouseleave', scheduleHide);
   view.scrollDOM.addEventListener('scroll', hideTip);
@@ -1638,6 +1711,7 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
     const t = tipTarget, accept = b.dataset.act === 'accept';
     hideTip();
     if (t.kind === 'hunk') { if (onResolve) onResolve(t.idx, accept); return; }
+    if (t.kind === 'base') { api.revertBaseline(t.idx); return; }
     const m = findMarks(view.state.doc.toString()).find((x) => x.from === t.from);
     if (!m) return;
     if (b.dataset.act === 'send') { if (onSendNote) onSendNote(m.from); return; }
@@ -1820,6 +1894,50 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
       });
       view.dispatch({ effects: setReviewEffect.of({ deco: Decoration.set(d, true), ranges }) });
       return positions;
+    },
+    // Changes relative to the baseline, in the coordinates of the current document:
+    // [{ idx, from, to, del }] — [from, to) is text that is new since the baseline, `del` the baseline text it
+    // replaced (or that was removed at `from`). null clears the layer.
+    setBaseline(items) {
+      if (!items) {
+        if (view.state.field(baselineField)) view.dispatch({ effects: setBaselineEffect.of(null) });
+        return;
+      }
+      const doc = view.state.doc, len = doc.length, d = [], lines = new Set();
+      items = items.filter((it) => it.from <= len && it.to <= len);
+      for (const it of items) {
+        if (it.to > it.from) {
+          // whitespace-only additions (e.g. a new paragraph break) get only the margin bar
+          if (/\S/.test(doc.sliceString(it.from, it.to)))
+            d.push(Decoration.mark({ class: 'cm-bl-ins', attributes: { 'data-b': String(it.idx) } }).range(it.from, it.to));
+        }
+        const block = it.to === it.from && /\n/.test(it.del) && /\S/.test(it.del) && doc.lineAt(it.from).from === it.from;
+        if (block) { d.push(Decoration.widget({ widget: new BlDelWidget(it.del, it.idx, true), block: true, side: -1 }).range(it.from)); continue; }
+        if (it.del) d.push(Decoration.widget({ widget: new BlDelWidget(it.del, it.idx), side: -1 }).range(it.from));
+        const a = doc.lineAt(it.from).number, b = doc.lineAt(Math.max(it.from, it.to - (it.to > it.from ? 1 : 0))).number;
+        for (let n = a; n <= b; n++) lines.add(doc.line(n).from);
+      }
+      for (const from of lines) d.push(Decoration.line({ class: 'cm-bl-line' }).range(from));
+      view.dispatch({ effects: setBaselineEffect.of({ deco: Decoration.set(d, true), items }) });
+    },
+    baselineItems() {
+      const v = view.state.field(baselineField, false);
+      return v ? v.items : [];
+    },
+    // Put the baseline's text back in place of change `idx` (an edit of the user's own).
+    revertBaseline(idx) {
+      const it = this.baselineItems().find((x) => x.idx === idx);
+      if (!it) return false;
+      view.dispatch({ changes: { from: it.from, to: it.to, insert: it.del }, selection: { anchor: it.from + it.del.length }, annotations: direct.of(true) });
+      return true;
+    },
+    showBaselineBar(idx) {
+      const el = view.dom.querySelector(`[data-b="${idx}"]`);
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      tipTarget = null;
+      showTip(el, { kind: 'base', idx }, r.left + Math.min(r.width / 2, 80));
+      return true;
     },
     setAnnotations(list) {
       view.dispatch({ effects: setAnnotationsEffect.of(list) });

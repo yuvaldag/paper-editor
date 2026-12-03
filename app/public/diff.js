@@ -172,5 +172,37 @@
     return { text, conflicts };
   }
 
-  global.MDDiff = { buildSegments, resolve, myers, merge3 };
+  // Changes from the baseline to the accepted text, placed in the current text (which may additionally hold
+  // Claude's pending changes, given as `review` = buildSegments(accepted, current)).
+  // Returns [{ idx, from, to, del }]: [from, to) in the current text is new since the baseline; `del` is the
+  // baseline's text that was removed / replaced there.
+  function baselineChanges(baseline, accepted, review) {
+    // position in the accepted text -> position in the current text
+    const toCur = (p, after) => {
+      if (!review) return p;
+      let a = 0, c = 0;
+      for (const s of review) {
+        if (s.eq != null) {
+          if (p < a + s.eq.length || (p === a + s.eq.length && !after)) return c + (p - a);
+          a += s.eq.length; c += s.eq.length;
+        } else {
+          if (p < a + s.del.length) return after ? c + s.ins.length : c; // inside text Claude removed
+          if (p === a + s.del.length && s.del.length && !after) return c;
+          a += s.del.length; c += s.ins.length;
+        }
+      }
+      return c + (p - a);
+    };
+    const out = [];
+    let a = 0;
+    buildSegments(baseline, accepted).forEach((s, i) => {
+      if (s.eq != null) { a += s.eq.length; return; }
+      const from = toCur(a, true), to = Math.max(from, toCur(a + s.ins.length, false));
+      out.push({ idx: i, from, to: s.ins ? to : from, del: s.del });
+      a += s.ins.length;
+    });
+    return out;
+  }
+
+  global.MDDiff = { buildSegments, resolve, myers, merge3, baselineChanges };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -164,7 +164,8 @@ async function handleApi(req, res, parts, url) {
     if (rest[0] === 'state' && m === 'GET') {
       const files = L.listFiles(p).map((f) => {
         const d = L.readDoc(p, f);
-        return { name: f, hash: L.hash(d.current), baseHash: L.hash(d.base), pending: d.current !== d.base };
+        const bl = L.readText(L.baselinePath(p, f));
+        return { name: f, hash: L.hash(d.current), baseHash: L.hash(d.base), pending: d.current !== d.base, baselineHash: bl == null ? null : L.hash(bl) };
       });
       return send(res, 200, { files, watch: L.watchStatus(p), requests: L.listRequests(p), git: Git.cachedStatus(p) });
     }
@@ -193,6 +194,12 @@ async function handleApi(req, res, parts, url) {
         }
         return send(res, 200, { result: r, status: await Git.status(p) });
       }
+    }
+
+    // Recent commits, to pick one as the baseline.
+    if (rest[0] === 'git' && rest[1] === 'log' && m === 'GET') {
+      const f = url.searchParams.get('file');
+      return send(res, 200, await Git.log(p, f ? L.checkFile(f) : null));
     }
 
     // Built PDFs and images referenced by documents (read-only, inside the project folder only).
@@ -241,7 +248,34 @@ async function handleApi(req, res, parts, url) {
       const f = L.checkFile(rest[1]);
       if (rest.length === 2 && m === 'GET') {
         const d = L.readDoc(p, f);
-        return send(res, 200, { ...d, hash: L.hash(d.current), baseHash: L.hash(d.base) });
+        const bl = L.readBaseline(p, f);
+        return send(res, 200, { ...d, hash: L.hash(d.current), baseHash: L.hash(d.base), baseline: bl, baselineHash: bl ? L.hash(bl.text) : null });
+      }
+      // The baseline (reference version) that changes are shown against.
+      //   source 'accepted': the file's accepted text now · 'text': given text · 'git': the file at commit `rev`
+      //   all: true -> do the same for every file of the project (not for 'text')
+      if (rest[2] === 'baseline' && m === 'POST') {
+        const b = await readBody(req);
+        const label = str(b.label, 200).trim();
+        const files = b.all && b.source !== 'text' ? L.listFiles(p) : [f];
+        const done = [], missing = [];
+        for (const x of files) {
+          let text;
+          if (b.source === 'accepted') text = L.readDoc(p, x).base;
+          else if (b.source === 'text') text = str(b.text, 20e6);
+          else if (b.source === 'git') text = await Git.fileAt(p, str(b.rev, 200), x);
+          else throw L.httpErr(400, 'Unknown baseline source');
+          if (text == null) { missing.push(x); continue; }
+          L.setBaseline(p, x, text, { label: label || 'Baseline', source: b.source === 'git' ? `git:${str(b.rev, 200)}` : b.source === 'text' ? str(b.fileName, 200) || 'pasted text' : 'snapshot' });
+          done.push(x);
+        }
+        if (!done.length) throw L.httpErr(404, b.source === 'git' ? `${f} does not exist in that commit` : 'Nothing to set');
+        return send(res, 200, { ok: true, files: done, missing });
+      }
+      if (rest[2] === 'baseline' && m === 'DELETE') {
+        if (url.searchParams.get('all') === '1') for (const x of L.listFiles(p)) L.clearBaseline(p, x);
+        else L.clearBaseline(p, f);
+        return send(res, 200, { ok: true });
       }
       // The user's own edits: not tracked, written to both current and base.
       if (rest[2] === 'save' && m === 'POST') {

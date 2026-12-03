@@ -508,3 +508,46 @@ dialog hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
 .nav.outline .ol-num { color: var(--muted); margin-right: 2px; font-weight: 400; }
 .nav.outline .katex { font-size: 1em; }
 #sidebar { min-height: 0; }
+
+/* ---------- baseline comparison (teal, no fill — Claude's pending changes keep the green / red fill) ---------- */
+:root { --bl: #0d9488; --bl-soft: rgba(13, 148, 136, .1); --bl-del: #64748b; }
+@media (prefers-color-scheme: dark) { :root { --bl: #2dd4bf; --bl-soft: rgba(45, 212, 191, .12); --bl-del: #94a3b8; } }
+#editorHost .cm-tex-mode { --bl: #0d9488; --bl-soft: rgba(13, 148, 136, .1); --bl-del: #64748b; }
+.cm-bl-ins { text-decoration: underline 2px; text-decoration-color: var(--bl); text-underline-offset: 3px; text-decoration-skip-ink: none; }
+.cm-bl-del { color: var(--bl-del); font-size: .84em; text-decoration: line-through; text-decoration-color: var(--bl); text-decoration-thickness: 1.5px; white-space: pre-wrap; margin: 0 1px; font-style: normal; text-indent: 0; }
+.cm-bl-del-ws { text-decoration: none; color: var(--bl); font-family: var(--sans); font-size: .75em; font-weight: 700; padding: 0 2px; }
+.cm-bl-more { font-family: var(--sans); font-size: 10.5px; line-height: 14px; padding: 0 6px; margin-left: 2px; border-radius: 8px; border: 1px solid var(--bl); color: var(--bl); background: var(--bl-soft); text-decoration: none; vertical-align: 1px; }
+.cm-bl-del.open { display: inline; }
+/* margin bar next to every line that differs from the baseline */
+#editorHost .cm-content .cm-line.cm-bl-line { position: relative; }
+#editorHost .cm-content .cm-line.cm-bl-line::before { content: ''; position: absolute; left: -16px; top: 3px; bottom: 3px; width: 3px; border-radius: 2px; background: var(--bl); opacity: .75; text-indent: 0; }
+#editorHost .cm-content .cm-line.cm-bl-line.cm-box::before, #editorHost .cm-content .cm-line.cm-bl-line.cm-quote::before { left: -20px; }
+.cm-bl-hovered { background: var(--bl-soft); outline: 2px solid var(--bl); outline-offset: 1px; border-radius: 2px; }
+.cm-hovertip.base .lbl { color: #5eead4; opacity: 1; }
+.cm-hovertip .was { max-width: 340px; overflow: hidden; text-overflow: ellipsis; opacity: .8; font-size: 11.5px; margin-right: 4px; }
+.cm-hovertip button.revert { background: #0d9488; }
+
+#baselineBtn.on { background: var(--bl-soft); color: var(--bl); border-color: var(--bl); }
+#baselineBtn { font-size: 13px; }
+#baselineBar { display: flex; align-items: center; gap: 6px; padding: 4px 14px; font-size: 12.5px; background: var(--bl-soft); color: var(--text); border-bottom: 1px solid color-mix(in srgb, var(--bl) 35%, transparent); }
+#baselineBar .bl-title b { color: var(--bl); }
+#baselineBar #blLabel { font-weight: 600; cursor: default; }
+#baselineBar button { font-size: 12px; padding: 1px 8px; }
+#baselineBar #blPrev, #baselineBar #blNext { padding: 1px 6px; }
+.bl-legend { display: flex; gap: 14px; margin-left: 12px; color: var(--muted); font-size: 11.5px; }
+.lg-bl { text-decoration: underline 2px var(--bl); text-underline-offset: 3px; color: var(--text); }
+.lg-bl-del { text-decoration: line-through 1.5px var(--bl); color: var(--bl-del); }
+.lg-cl { background: var(--ins-bg); color: var(--ins-fg); border-radius: 2px; padding: 0 3px; }
+@media (max-width: 1100px) { .bl-legend { display: none; } }
+.nav .bl-pend { margin-left: auto; font-size: 11px; font-weight: 700; color: var(--bl); }
+.nav .pend + .bl-pend { margin-left: 4px; }
+.nav.outline li.bl-changed::before { content: ''; position: absolute; left: 1px; top: 50%; margin-top: -3px; width: 5px; height: 5px; border-radius: 50%; background: var(--bl); }
+dialog .muted { color: var(--muted); font-size: 12px; }
+dialog .bl-current { font-size: 13px; margin: 8px 0 12px; }
+dialog .bl-text { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px 24px; }
+dialog .bl-text textarea { font-family: var(--mono); font-size: 12px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+dialog [data-show-src=git] { margin: 2px 0 8px 24px; }
+#baselineDlg .dlg-actions { justify-content: flex-start; }
+.cm-bl-del.cm-bl-del-block { display: block; position: relative; font-size: .84em; line-height: 1.45; margin: 2px 0 6px; padding: 0 0 0 0; text-align: left; }
+.cm-bl-del.cm-bl-del-block::before { content: ''; position: absolute; left: -16px; top: 2px; bottom: 2px; width: 3px; border-radius: 2px; background: var(--bl); opacity: .75; }
+#filesTitle .ft-btns { display: flex; gap: 4px; }

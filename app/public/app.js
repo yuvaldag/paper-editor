@@ -12,6 +12,7 @@ const S = {
   reviewing: false, segments: null, hunks: [], focusHunk: -1,
   sel: null, hotReq: null, lastReqJSON: '', replyTo: null,
   editMode: localStorage.getItem('mds-editmode') || 'edit', sentKey: '',
+  showBaseline: localStorage.getItem('mds-baseline') !== '0', blFocus: -1,
   pdfOpen: localStorage.getItem('mds-pdf') === '1', compiling: false, compileAgain: false, compileT: null, lastCompile: null,
 };
 const isTex = () => !!S.file && S.file.endsWith('.tex');
@@ -20,6 +21,7 @@ const ed = MDEditor.create($('#editorHost'), {
   onChange: onUserEdit,
   onResolve: (idx, accept) => resolveHunk(idx, accept),
   onSendNote: (from) => sendNotes(from),
+  baselineLabel: () => (S.doc && S.doc.baseline ? S.doc.baseline.label : 'baseline'),
   assetUrl: (f) => (S.project ? `${P()}/asset/${f.split('/').map(enc).join('/')}` : null),
   onBlocked: (why) => {
     const b = $('#modeBanner');
@@ -156,6 +158,7 @@ async function refreshState() {
   const f = st.files.find((x) => x.name === S.file);
   if (!S.doc) return loadFile();
   if ((f.hash !== S.doc.hash || f.baseHash !== S.doc.baseHash) && !S.dirty && !S.saving) await loadFile();
+  else if ((f.baselineHash || null) !== (S.doc.baselineHash || null)) await reloadBaseline();
 }
 
 async function loadFile() {
@@ -187,6 +190,7 @@ async function loadFile() {
   renderHighlights();
   renderMarks();
   renderOutline();
+  renderBaseline();
   if (pending && !S.autoNoteFix) await autoAcceptNoteRemovals();
   // New changes from Claude: never move the user's cursor; offer to jump there instead.
   if (pending && !fresh && !S.autoNoteFix && d.hash !== prevHash && S.reviewing && S.hunks.length > hadChanges) {
@@ -220,6 +224,7 @@ function renderOutline() {
     .map((x, i) => `<li data-i="${i}" class="ol-l${Math.min(x.level - min, 3)}" title="${esc(x.html.replace(/<[^>]*>/g, ''))}">${x.html}</li>`)
     .join('');
   markActiveSection();
+  markOutlineChanges();
 }
 function markActiveSection() {
   if (!S.outline || !S.outline.length) return;
@@ -236,6 +241,169 @@ $('#outline').addEventListener('click', (e) => {
 });
 let olRaf = 0;
 ed.onScroll(() => { if (!olRaf) olRaf = requestAnimationFrame(() => { olRaf = 0; markActiveSection(); }); });
+
+// ---------------- baseline: show every change relative to a fixed reference version ----------------
+// Layers: baseline -> accepted text (teal, informational) and accepted -> current (Claude's pending changes,
+// green / red, to accept or reject). Both are drawn on the same text.
+function renderBaseline() {
+  const bl = S.doc && S.doc.baseline;
+  const btn = $('#baselineBtn');
+  btn.hidden = !S.doc;
+  btn.classList.toggle('on', !!bl && S.showBaseline);
+  btn.title = bl
+    ? (S.showBaseline ? `Hide the changes since “${bl.label}”` : `Show the changes since “${bl.label}”`)
+    : 'Compare with a baseline version (e.g. the submitted paper): show every change relative to it';
+  if (!bl || !S.showBaseline) {
+    ed.setBaseline(null);
+    S.blItems = [];
+    $('#baselineBar').hidden = true;
+    markOutlineChanges();
+    return;
+  }
+  const accepted = S.reviewing ? S.doc.base : ed.getDoc();
+  S.blItems = MDDiff.baselineChanges(bl.text, accepted, S.reviewing ? S.segments : null);
+  ed.setBaseline(S.blItems);
+  const n = S.blItems.length;
+  $('#blCount').textContent = n ? `${n} change${n > 1 ? 's' : ''}` : 'No changes';
+  $('#blLabel').textContent = bl.label;
+  $('#blLabel').title = `${bl.source && bl.source.startsWith('git:') ? 'Commit ' + bl.source.slice(4, 14) : bl.source || ''}${bl.setAt ? ' · set ' + new Date(bl.setAt).toLocaleString() : ''}`;
+  $('#blPrev').disabled = $('#blNext').disabled = !n;
+  $('#baselineBar').hidden = false;
+  markOutlineChanges();
+}
+function scheduleBaseline() {
+  if (!S.doc || !S.doc.baseline || !S.showBaseline) return;
+  clearTimeout(S.blT);
+  S.blT = setTimeout(renderBaseline, 250);
+}
+async function reloadBaseline() {
+  if (!S.file) return;
+  const d = await api('GET', F());
+  if (!S.doc) return;
+  S.doc.baseline = d.baseline;
+  S.doc.baselineHash = d.baselineHash;
+  renderBaseline();
+  renderFiles();
+}
+function markOutlineChanges() {
+  const items = S.blItems || [];
+  const lis = document.querySelectorAll('#outline li');
+  if (!S.outline || !lis.length) return;
+  lis.forEach((li) => {
+    const i = +li.dataset.i, a = S.outline[i].pos, b = S.outline[i + 1] ? S.outline[i + 1].pos : Infinity;
+    li.classList.toggle('bl-changed', items.some((x) => x.from >= a && x.from < b));
+  });
+}
+function moveBaselineFocus(dir) {
+  const items = ed.baselineItems().slice().sort((x, y) => x.from - y.from);
+  if (!items.length) return;
+  const cur = ed.getSelection().from;
+  let k = items.findIndex((x) => x.idx === S.blFocus);
+  if (k < 0) k = dir > 0 ? items.findIndex((x) => x.from > cur) : items.length - 1 - items.slice().reverse().findIndex((x) => x.from < cur);
+  else k += dir;
+  if (k < 0 || k >= items.length || Number.isNaN(k)) k = dir > 0 ? 0 : items.length - 1;
+  const it = items[k];
+  S.blFocus = it.idx;
+  ed.scrollTo(it.from);
+  setTimeout(() => ed.showBaselineBar(it.idx), 140);
+}
+$('#blPrev').onclick = () => moveBaselineFocus(-1);
+$('#blNext').onclick = () => moveBaselineFocus(1);
+$('#blHide').onclick = () => setShowBaseline(false);
+$('#blChange').onclick = () => openBaselineDlg();
+function setShowBaseline(on) {
+  S.showBaseline = on;
+  localStorage.setItem('mds-baseline', on ? '1' : '0');
+  renderBaseline();
+}
+$('#baselineBtn').onclick = () => {
+  if (!S.doc) return;
+  if (!S.doc.baseline) return openBaselineDlg();
+  setShowBaseline(!S.showBaseline);
+};
+
+const blDlg = $('#baselineDlg');
+let blUpload = null;
+async function openBaselineDlg() {
+  if (!S.doc) return;
+  await flushSave();
+  const f = blDlg.querySelector('form');
+  f.reset();
+  blUpload = null;
+  const bl = S.doc.baseline;
+  blDlg.querySelector('.dlg-file').textContent = S.file;
+  blDlg.querySelector('.bl-current').innerHTML = bl
+    ? `Current baseline: <b>${esc(bl.label)}</b>${bl.setAt ? ` <span class="muted">· set ${esc(new Date(bl.setAt).toLocaleString())}</span>` : ''}`
+    : '<span class="muted">This file has no baseline yet.</span>';
+  blDlg.querySelector('[data-act=remove]').hidden = !bl;
+  const sel = f.rev;
+  sel.innerHTML = '<option value="">Loading commits…</option>';
+  const gitRow = blDlg.querySelector('[data-src=git]');
+  gitRow.hidden = !(S.git && S.git.enabled);
+  showBlRows();
+  blDlg.showModal();
+  if (S.git && S.git.enabled) {
+    try {
+      const commits = await api('GET', `${P()}/git/log?file=${enc(S.file)}`);
+      sel.innerHTML = commits.length
+        ? commits.map((c) => `<option value="${esc(c.rev)}" data-subject="${esc(c.subject)}">${esc(c.date.slice(0, 10))} · ${esc(c.subject.slice(0, 70))}${c.refs ? ` (${esc(c.refs.replace(/HEAD -> /, ''))})` : ''}</option>`).join('')
+        : '<option value="">No commits of this file yet</option>';
+    } catch (e) { sel.innerHTML = `<option value="">${esc(e.message)}</option>`; }
+  }
+}
+function showBlRows() {
+  const src = blDlg.querySelector('[name=src]:checked').value;
+  blDlg.querySelectorAll('[data-show-src]').forEach((x) => (x.hidden = x.dataset.showSrc !== src));
+  blDlg.querySelector('.bl-all').hidden = src === 'text';
+}
+blDlg.addEventListener('change', (e) => {
+  if (e.target.name === 'src') showBlRows();
+  if (e.target.name === 'upload' && e.target.files[0]) {
+    const file = e.target.files[0];
+    file.text().then((t) => {
+      blUpload = { name: file.name, text: t };
+      blDlg.querySelector('[name=paste]').value = t;
+      const lab = blDlg.querySelector('[name=label]');
+      if (!lab.value) lab.value = file.name;
+    });
+  }
+});
+blDlg.addEventListener('click', async (e) => {
+  const act = e.target.dataset.act;
+  if (!act) return;
+  const f = blDlg.querySelector('form');
+  if (act === 'cancel') return blDlg.close();
+  if (act === 'remove') {
+    if (!confirm(`Remove the baseline of ${S.file}? (Only the comparison goes away; your text is not changed.)`)) return;
+    await api('DELETE', `${F()}/baseline`).catch((x) => toast(x.message));
+    blDlg.close();
+    toast('Baseline removed.');
+    return reloadBaseline();
+  }
+  if (act !== 'set') return;
+  const src = f.src.value;
+  const body = { source: src, all: f.all.checked, label: f.label.value.trim() };
+  if (src === 'git') {
+    if (!f.rev.value) return toast('Choose a commit.');
+    const o = f.rev.selectedOptions[0];
+    body.rev = f.rev.value;
+    if (!body.label) body.label = `${o.dataset.subject || 'commit'} (${f.rev.value.slice(0, 7)})`;
+  } else if (src === 'text') {
+    body.text = f.paste.value;
+    if (!body.text.trim()) return toast('Choose a file or paste the baseline text.');
+    body.fileName = blUpload ? blUpload.name : 'pasted text';
+    if (!body.label) body.label = blUpload ? blUpload.name : 'Pasted version';
+  } else if (!body.label) body.label = `Version of ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+  try {
+    const r = await api('POST', `${F()}/baseline`, body);
+    blDlg.close();
+    toast(`Baseline set${r.files.length > 1 ? ` for ${r.files.length} files` : ''}: “${body.label}”.${r.missing.length ? ` Not in that commit: ${r.missing.join(', ')}.` : ''}`, 5000);
+    S.showBaseline = true;
+    localStorage.setItem('mds-baseline', '1');
+    await reloadBaseline();
+    refreshState();
+  } catch (x) { toast(x.message, 7000); }
+});
 
 // ---------------- suggestions / instructions (edit modes) ----------------
 function setEditMode(mode) {
@@ -315,6 +483,8 @@ function renderEmpty() {
     $('#watchBadge').hidden = true;
     $('#fileList').innerHTML = '';
     $('#reviewBar').hidden = true;
+    $('#baselineBar').hidden = true;
+    $('#baselineBtn').hidden = true;
     $('#outlineBox').hidden = true;
   }
 }
@@ -333,7 +503,7 @@ function renderFiles() {
     .map(
       (f) => `<li data-f="${esc(f.name)}" class="${f.name === S.file ? 'active' : ''}" title="Double-click to rename">${f.name.endsWith('.tex') ? '<span class="ftype">TeX</span>' : '📄'} ${esc(f.name)}${
         f.pending ? '<span class="pend" title="Has suggested changes to review">● changes</span>' : ''
-      }</li>`
+      }${f.baselineHash && f.baselineHash !== f.baseHash && !f.pending ? '<span class="bl-pend" title="Differs from its baseline">Δ</span>' : ''}</li>`
     )
     .join('');
 }
@@ -526,6 +696,7 @@ function onReviewEdit(changes) {
     if (base === current) { S.reviewing = false; ed.setReview(null); $('#reviewBar').hidden = true; }
     else { S.hunks = ed.setReview(S.segments); $('#changeCount').textContent = S.hunks.length; }
     renderMarks();
+    scheduleBaseline();
   }, 0);
   $('#saveState').textContent = 'Unsaved…';
   clearTimeout(S.saveT);
@@ -542,6 +713,7 @@ function onUserEdit(changes) {
   renderMarks();
   clearTimeout(S.outlineT);
   S.outlineT = setTimeout(renderOutline, 400);
+  scheduleBaseline();
 }
 async function save() {
   if (!S.doc || !S.dirty) return;
