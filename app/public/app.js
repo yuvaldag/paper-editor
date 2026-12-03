@@ -1027,7 +1027,7 @@ $('#pdfToggle').onclick = () => {
   renderTexControls();
   if (S.pdfOpen && !(S.lastCompile && S.lastCompile.pdf)) compile();
 };
-$('#compileBtn').onclick = () => compile();
+$('#compileBtn').onclick = () => compile({ force: true });
 
 // ---------- the PDF pane: pdf.js viewer + SyncTeX (double-click the PDF -> text; Find cursor -> PDF) ----------
 // pdfview.js is a module and loads after this script: wait for it when needed.
@@ -1090,25 +1090,27 @@ function scheduleCompile() {
   clearTimeout(S.compileT);
   S.compileT = setTimeout(compile, 1200);
 }
-async function compile() {
+// force: compile even if nothing changed (the ▶ Compile PDF button). Otherwise the server hands back the
+// PDF it already has when nothing changed, e.g. when switching between Clean and With changes.
+async function compile({ force = false } = {}) {
   if (!isTex()) return;
-  if (S.compiling) { S.compileAgain = true; return; }
+  if (S.compiling) { S.compileAgain = true; S.compileForce = S.compileForce || force; return; }
   await flushSave();
   S.compiling = true;
   const file = S.file;
-  $('#compileState').textContent = 'Compiling…';
-  $('#compileState').className = 'busy';
+  // only say "Compiling…" if it takes a moment (an up-to-date PDF comes back at once)
+  const busyT = setTimeout(() => { $('#compileState').textContent = 'Compiling…'; $('#compileState').className = 'busy'; }, 150);
   try {
     const asBaseline = S.viewBaseline;
     const variant = asBaseline ? 'baseline' : pdfVariant();
-    const r = await api('POST', `${F()}/compile?variant=${variant}`);
+    const r = await api('POST', `${F()}/compile?variant=${variant}${force ? '&force=1' : ''}`);
     if (S.file !== file || variant !== (S.viewBaseline ? 'baseline' : pdfVariant())) return;
     S.lastCompile = r;
     const nErr = r.errors.filter((e) => e.kind === 'error').length;
     const nWarn = r.errors.length - nErr;
     $('#compileState').className = r.ok ? 'ok' : 'bad';
     $('#compileState').textContent = r.ok
-      ? `${r.root && r.root !== file ? `${esc(r.root)} · ` : ''}${asBaseline ? `${esc(S.doc.baseline.label)} · ` : variant === 'diff' ? 'With changes · ' : ''}PDF ready · ${(r.ms / 1000).toFixed(1)}s${nWarn ? ` · ${nWarn} warning${nWarn > 1 ? 's' : ''}` : ''}${S.reviewing && !asBaseline ? ' · includes unreviewed changes' : ''}`
+      ? `${r.root && r.root !== file ? `${esc(r.root)} · ` : ''}${asBaseline ? `${esc(S.doc.baseline.label)} · ` : variant === 'diff' ? 'With changes · ' : ''}PDF ready · ${r.cached ? 'up to date' : `${(r.ms / 1000).toFixed(1)}s`}${nWarn ? ` · ${nWarn} warning${nWarn > 1 ? 's' : ''}` : ''}${S.reviewing && !asBaseline ? ' · includes unreviewed changes' : ''}`
       : `${r.root && r.root !== file ? `${esc(r.root)} · ` : ''}${nErr || 1} error${nErr > 1 ? 's' : ''}${r.stale ? ' · showing last good PDF' : ''}`;
     $('#compileState').title = r.root && r.root !== file ? `${file} is part of ${r.root}, so ${r.root} was compiled` : '';
     renderTexErrors(r);
@@ -1122,8 +1124,9 @@ async function compile() {
     $('#compileState').textContent = 'Compile failed';
     toast(e.message);
   } finally {
+    clearTimeout(busyT);
     S.compiling = false;
-    if (S.compileAgain) { S.compileAgain = false; compile(); }
+    if (S.compileAgain) { const f = S.compileForce; S.compileAgain = false; S.compileForce = false; compile({ force: f }); }
   }
 }
 function renderTexErrors(r) {

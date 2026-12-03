@@ -296,7 +296,7 @@ async function main() {
       const [p, f] = args.filter((a) => !a.startsWith('--'));
       if (!p || !f) die('Usage: compile <project> <file.tex> [--baseline | --diff]');
       L.requireProject(p);
-      const r = await L.compileTex(p, f, { variant });
+      const r = await L.compileTex(p, f, { variant, force: true });
       if (r.root && r.root !== f) console.log(`${f} is part of ${r.root} — compiling ${r.root}.`);
       if (r.ok) console.log(`Compiled OK with ${r.compiler} in ${(r.ms / 1000).toFixed(1)}s -> ${r.pdfPath}`);
       else console.log(`Compilation FAILED${r.compiler ? ` (${r.compiler})` : ''}.`);

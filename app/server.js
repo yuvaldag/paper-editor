@@ -325,7 +325,10 @@ async function handleApi(req, res, parts, url) {
         return send(res, 200, { hash: L.hash(content) });
       }
       if (rest[2] === 'compile' && m === 'POST')
-        return send(res, 200, await L.compileTex(p, f, { variant: url.searchParams.get('variant') || (url.searchParams.get('baseline') === '1' ? 'baseline' : 'clean') }));
+        return send(res, 200, await L.compileTex(p, f, {
+          variant: url.searchParams.get('variant') || (url.searchParams.get('baseline') === '1' ? 'baseline' : 'clean'),
+          force: url.searchParams.get('force') === '1',
+        }));
       if (rest[2] === 'rename' && m === 'POST') {
         const b = await readBody(req);
         let name = str(b.name).trim();

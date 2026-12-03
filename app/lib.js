@@ -448,7 +448,33 @@ function fromSource(sync, file, line) {
   return { file, line: i < 0 ? m.length : i + 1 };
 }
 
-function compileTex(p, f, { variant, baseline = false } = {}) {
+// Everything a PDF depends on: the project's files (name, size, modification time; build output and app state
+// left out) and, for the baseline / changes PDFs, the baselines. Same fingerprint -> the PDF is up to date.
+function compileFingerprint(p, variant, compiler) {
+  const h = crypto.createHash('sha1');
+  h.update(`${variant}|${compiler}\n`);
+  const walk = (dir, rel, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (e.name.startsWith('.') || (depth === 0 && e.name === 'build')) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth < 6) walk(full, `${rel}${e.name}/`, depth + 1); continue; }
+      const st = fs.statSync(full);
+      h.update(`${rel}${e.name}|${st.size}|${st.mtimeMs}\n`);
+    }
+  };
+  walk(projDir(p), '', 0);
+  if (variant !== 'clean')
+    for (const x of listFiles(p)) {
+      const b = readText(baselinePath(p, x));
+      if (b != null) h.update(`baseline:${x}|${hash(b)}\n`);
+    }
+  return h.digest('hex');
+}
+
+// opts.force: compile even when nothing changed since the last successful compile of this variant.
+function compileTex(p, f, { variant, baseline = false, force = false } = {}) {
   variant = variant || (baseline ? 'baseline' : 'clean');
   if (!['clean', 'baseline', 'diff'].includes(variant)) throw httpErr(400, 'Unknown PDF variant');
   checkFile(f);
@@ -466,6 +492,12 @@ function compileTex(p, f, { variant, baseline = false } = {}) {
     const dir = projDir(p);
     const out = path.join(dir, 'build', ...sub);
     fs.mkdirSync(out, { recursive: true });
+    // Nothing changed since the last good compile of this variant: hand back that PDF.
+    const lastFile = path.join(out, f.replace(/\.tex$/, '.last.json'));
+    const fp = compileFingerprint(p, variant, c.name);
+    const last = readJSON(lastFile, null);
+    if (!force && last && last.fp === fp && last.result.ok && fs.existsSync(path.join(dir, 'build', last.result.pdf)))
+      return { ...last.result, requested, cached: true, ms: 0 };
     const texs = listFiles(p).filter((x) => x.endsWith('.tex'));
     const current = (x) => readText(filePath(p, x)) ?? '';
     const old = (x) => readText(baselinePath(p, x)) ?? current(x);
@@ -534,11 +566,15 @@ function compileTex(p, f, { variant, baseline = false } = {}) {
     const ok = !r.err && fresh;
     if (!ok && !errors.some((e) => e.kind === 'error'))
       errors.unshift({ kind: 'error', line: null, message: r.err && r.err.killed ? 'Compilation timed out' : 'Compilation failed (see output)' });
-    return {
+    const result = {
       ok, compiler: c.name, ms: Date.now() - started, pdf: exists ? [...sub, pdfName].join('/') : null, stale: exists && !fresh,
       root: f, requested, rootReason: reason, variant, baseline: variant === 'baseline',
       pdfPath: exists ? path.join('projects', p, 'build', ...sub, pdfName) : null, errors, output: output.slice(-8000),
     };
+    // fingerprint taken before compiling: an edit made meanwhile still triggers the next compile
+    if (ok) fs.writeFileSync(lastFile, JSON.stringify({ fp, result }));
+    else fs.rmSync(lastFile, { force: true });
+    return result;
   })().finally(() => compiling.delete(key));
   compiling.set(key, job);
   return job;
