@@ -1241,8 +1241,10 @@ async function compile({ force = false } = {}) {
 }
 function renderTexErrors(r) {
   const box = $('#texErrors');
-  const list = r.errors.filter((e) => e.kind === 'error' || !r.ok || box.dataset.showWarnings === '1');
-  if (!r.errors.length || (r.ok && !list.length)) { box.hidden = true; return; }
+  // Errors always show; warnings of a good compile show too, until closed with ✕ (then they stay
+  // closed until the warnings change, so the regular recompiles don't keep reopening them).
+  S.texMsgKey = r.errors.map((e) => `${e.kind}:${e.file || ''}:${e.line || ''}:${e.message}`).join('\n');
+  if (!r.errors.length || (r.ok && S.texMsgClosed === S.texMsgKey)) { box.hidden = true; return; }
   box.hidden = false;
   box.innerHTML = `<div class="te-head"><b>${r.ok ? 'Warnings' : 'LaTeX errors'}</b>
       <button class="ghost" data-act="output">Show output</button><button class="ghost" data-act="close">✕</button></div>` +
@@ -1257,7 +1259,7 @@ function renderTexErrors(r) {
 }
 $('#texErrors').addEventListener('click', (e) => {
   const act = e.target.dataset.act;
-  if (act === 'close') return ($('#texErrors').hidden = true);
+  if (act === 'close') { S.texMsgClosed = S.texMsgKey; return ($('#texErrors').hidden = true); }
   if (act === 'output') { const o = $('#texErrors .te-output'); o.hidden = !o.hidden; return; }
   const row = e.target.closest('[data-line]');
   if (row && row.dataset.file && row.dataset.file !== S.file) {
