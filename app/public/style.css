@@ -291,9 +291,16 @@ button.icon { padding: 0 7px; line-height: 18px; font-size: 15px; }
 #pdfHead .seg button { font-size: 12px; padding: 1px 9px; }
 #pdfVariant button.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 #pdfVariant button[data-pv=diff].on { background: var(--bl-soft); color: var(--bl); border-color: var(--bl); }
-#pdfFrame { width: 100%; flex: 1; min-height: 0; border: 0; }
+#pdfView { flex: 1; min-height: 0; overflow: auto; position: relative; }
 #pdfEmpty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); pointer-events: none; }
-#pdfFrame:not([src]) + #pdfEmpty { display: flex; }
+#pdfHead button.ghost { font-size: 12px; padding: 1px 8px; }
+#pdfZoomOut, #pdfZoomIn { padding: 1px 7px !important; }
+.pv-inner { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; width: max-content; min-width: 100%; box-sizing: border-box; }
+.pv-page { position: relative; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18); flex: none; cursor: default; }
+.pv-page canvas { display: block; width: 100%; height: 100%; }
+.pv-mark { position: absolute; left: 0; right: 0; background: rgba(250, 204, 21, .38); box-shadow: 0 0 0 1px rgba(234, 179, 8, .6); pointer-events: none; animation: pvfade 2.2s ease-out forwards; }
+.pv-arrow { position: absolute; top: 50%; width: 0; height: 0; margin-top: -7px; border: 7px solid transparent; border-left: 11px solid #eab308; }
+@keyframes pvfade { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
 #workspace.with-pdf #editorHost .cm-tex-mode .cm-content { padding: 52px 48px 64px; margin: 18px 18px 45vh; }
 
 /* git */
@@ -566,3 +573,9 @@ dialog [data-show-src=git] { margin: 2px 0 8px 24px; }
 #baselineBar.viewing { background: color-mix(in srgb, var(--bl) 22%, var(--panel)); }
 #workspace.viewing-baseline #editorHost .cm-editor { box-shadow: inset 0 0 0 3px var(--bl); }
 #workspace.viewing-baseline #editorHost .cm-cursor { display: none; }
+/* \iffalse … \fi and comment environments: greyed-out source, not part of the PDF */
+.cm-tex-mode .cm-line.cm-tex-offline { font-family: var(--mono); font-size: .78em; line-height: 1.45; text-align: left; text-indent: 0; padding-left: 10px; padding-right: 10px; color: #9a9a9a;
+  background: repeating-linear-gradient(-45deg, #f6f5f2 0 6px, #fbfbf9 6px 12px); border-left: 1px dashed #cfcdc7; border-right: 1px dashed #cfcdc7; }
+.cm-tex-mode .cm-line.cm-tex-offlast { border-bottom: 1px dashed #cfcdc7; padding-bottom: 3px; margin-bottom: 4px; }
+.cm-tex-mode .cm-tex-off, .cm-tex-mode .cm-tex-off * { color: #9a9a9a !important; font-weight: 400 !important; font-style: normal !important; text-decoration: none; }
+.cm-tex-offtag { display: block; margin-top: 6px; font-family: var(--sans); font-size: 10.5px; line-height: 18px; color: #77746c; background: #eeece7; border: 1px dashed #cfcdc7; border-bottom: 0; border-radius: 6px 6px 0 0; padding: 0 10px; text-align: left; text-indent: 0; }

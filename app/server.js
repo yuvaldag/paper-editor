@@ -6,11 +6,13 @@ const path = require('path');
 const L = require('./lib');
 const { execFile } = require('child_process');
 const Git = require('./git');
+const Synctex = require('./synctex');
 
 const PUBLIC = path.join(__dirname, 'public');
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
@@ -200,6 +202,38 @@ async function handleApi(req, res, parts, url) {
     if (rest[0] === 'git' && rest[1] === 'log' && m === 'GET') {
       const f = url.searchParams.get('file');
       return send(res, 200, await Git.log(p, f ? L.checkFile(f) : null));
+    }
+
+    // SyncTeX: PDF position <-> source line, for a PDF built by compile (`pdf` = its name under build/, e.g. diff/main.pdf).
+    //   ?pdf&page&x&y      -> { file, line, variant }   (x, y in PDF points from the page's top-left corner)
+    //   ?pdf&file&line     -> { page, x, y }
+    if (rest[0] === 'synctex' && m === 'GET') {
+      const pdf = url.searchParams.get('pdf') || '';
+      if (!/^(?:(?:baseline|diff)\/)?[\p{L}\p{N}_\- .]+\.pdf$/u.test(pdf)) throw L.httpErr(400, 'Bad pdf');
+      const stem = path.join(L.projDir(p), 'build', pdf.replace(/\.pdf$/, ''));
+      const data = Synctex.load(stem + '.synctex.gz') || Synctex.load(stem + '.synctex');
+      const sync = L.readJSON(stem + '.syncmap.json', null);
+      if (!data || !sync) throw L.httpErr(404, 'No position data for this PDF yet — compile it again.');
+      const texs = L.listFiles(p).filter((x) => x.endsWith('.tex'));
+      const nameOf = (tag) => {
+        const full = data.inputs[tag];
+        if (!full) return null;
+        const base = path.basename(full.replace(/\/\.\//g, '/'));
+        const inProject = path.resolve(full).startsWith(L.projDir(p) + path.sep) || path.isAbsolute(full) === false;
+        return inProject && texs.includes(base) ? base : null;
+      };
+      if (url.searchParams.has('page')) {
+        const hit = Synctex.edit(data, +url.searchParams.get('page'), +url.searchParams.get('x'), +url.searchParams.get('y'), (t) => !!nameOf(t));
+        const at = hit && L.toSource(sync, nameOf(hit.tag), hit.line);
+        if (!at) throw L.httpErr(404, 'No source found there');
+        return send(res, 200, { ...at, variant: sync.variant });
+      }
+      const file = L.checkFile(url.searchParams.get('file') || '');
+      const to = L.fromSource(sync, file, +url.searchParams.get('line') || 1);
+      const tags = new Set(Object.keys(data.inputs).filter((t) => to && nameOf(t) === to.file));
+      const pos = to && tags.size ? Synctex.view(data, tags, to.line) : null;
+      if (!pos) throw L.httpErr(404, 'That line is not in this PDF');
+      return send(res, 200, pos);
     }
 
     // Built PDFs and images referenced by documents (read-only, inside the project folder only).

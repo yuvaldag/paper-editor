@@ -104,7 +104,7 @@ async function openProject(p, f = null) {
   renderProjects();
   await refreshState();
 }
-async function openFile(f) {
+async function openFile(f, { compileNow = true } = {}) {
   await flushSave();
   if (S.draft && S.draft.file !== f) hideCommentUI();
   S.file = f;
@@ -115,7 +115,7 @@ async function openFile(f) {
   renderFiles();
   await loadFile();
   renderTexControls();
-  if (isTex() && S.pdfOpen) compile();
+  if (isTex() && S.pdfOpen && compileNow) compile();
   S.lastReqJSON = '';
   renderRequests();
 }
@@ -160,7 +160,12 @@ async function refreshState() {
     return;
   }
   const f = st.files.find((x) => x.name === S.file);
-  if (!S.doc) return loadFile();
+  if (!S.doc) {
+    await loadFile();
+    // first load (e.g. after reloading the page) with the PDF pane open: show the PDF right away
+    if (isTex() && S.pdfOpen && !S.lastCompile) compile();
+    return;
+  }
   if ((f.hash !== S.doc.hash || f.baseHash !== S.doc.baseHash) && !S.dirty && !S.saving) await loadFile();
   else if ((f.baselineHash || null) !== (S.doc.baselineHash || null)) await reloadBaseline();
 }
@@ -1023,6 +1028,63 @@ $('#pdfToggle').onclick = () => {
   if (S.pdfOpen && !(S.lastCompile && S.lastCompile.pdf)) compile();
 };
 $('#compileBtn').onclick = () => compile();
+
+// ---------- the PDF pane: pdf.js viewer + SyncTeX (double-click the PDF -> text; Find cursor -> PDF) ----------
+// pdfview.js is a module and loads after this script: wait for it when needed.
+const viewerReady = new Promise((resolve) => {
+  if (window.PdfView) return resolve();
+  window.addEventListener('pdfview-ready', resolve, { once: true });
+});
+async function viewer() {
+  await viewerReady;
+  if (!S.pv) S.pv = PdfView.create($('#pdfView'), { onDblClick: pdfToSource });
+  return S.pv;
+}
+async function showPdf(url) {
+  const v = await viewer();
+  try {
+    await v.load(url);
+    $('#pdfEmpty').hidden = true;
+  } catch (e) { toast(`Could not show the PDF: ${e.message}`, 6000); }
+}
+const synctexUrl = (q) => `${P()}/synctex?pdf=${enc(S.lastCompile.pdf)}&${new URLSearchParams(q)}`;
+// Double-click in the PDF: open the file at that line (in the baseline PDF: the baseline's text).
+async function pdfToSource(page, x, y) {
+  if (!S.lastCompile || !S.lastCompile.pdf) return;
+  let r;
+  try { r = await api('GET', synctexUrl({ page, x: x.toFixed(2), y: y.toFixed(2) })); }
+  catch (e) { return toast(e.status === 404 ? 'No text found at that spot.' : e.message); }
+  const keep = S.lastCompile;
+  if (r.file !== S.file) {
+    await openFile(r.file, { compileNow: false });
+    S.lastCompile = keep; // the PDF shown is still the same one
+  }
+  const wantBase = r.variant === 'baseline';
+  if (wantBase !== S.viewBaseline && S.doc && S.doc.baseline) {
+    S.viewBaseline = wantBase;
+    if (wantBase) showBaselineText(); else await loadFile();
+  }
+  const doc = ed.view.state.doc;
+  const l = doc.line(Math.min(doc.lines, Math.max(1, r.line)));
+  ed.select(l.from, l.to);
+  ed.scrollTo(l.from);
+  ed.focus();
+}
+// "Find cursor": show where the line with the cursor is in the PDF.
+async function sourceToPdf() {
+  if (!S.lastCompile || !S.lastCompile.pdf) return toast('Compile the PDF first.');
+  const doc = ed.view.state.doc;
+  const line = doc.lineAt(ed.getSelection().from).number;
+  let r;
+  try { r = await api('GET', synctexUrl({ file: S.file, line })); }
+  catch (e) { return toast(e.status === 404 ? 'That part of the text is not in this PDF.' : e.message); }
+  const v = await viewer();
+  if (!v.show(r.page, r.y, r.x)) toast('Recompile to update the PDF.');
+}
+$('#pdfSync').onmousedown = (e) => e.preventDefault(); // keep the editor's cursor
+$('#pdfSync').onclick = () => sourceToPdf();
+$('#pdfZoomIn').onclick = async () => (await viewer()).setZoom((S.pv.zoom || 1) * 1.2);
+$('#pdfZoomOut').onclick = async () => (await viewer()).setZoom((S.pv.zoom || 1) / 1.2);
 function scheduleCompile() {
   if (!isTex() || !S.pdfOpen) return;
   clearTimeout(S.compileT);
@@ -1052,8 +1114,7 @@ async function compile() {
     renderTexErrors(r);
     if (r.pdf) {
       const url = `${P()}/pdf/${enc(r.pdf)}?t=${Date.now()}`;
-      $('#pdfFrame').src = url;
-      $('#pdfEmpty').hidden = true;
+      showPdf(url);
       $('#compileState').dataset.url = url;
     }
   } catch (e) {

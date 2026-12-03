@@ -301,13 +301,153 @@ function findLatexdiff() {
 }
 const run = (bin, args, opts) =>
   new Promise((resolve) => execFile(bin, args, opts, (err, stdout, stderr) => resolve({ err, stdout: stdout || '', stderr: stderr || '' })));
-const cleanMarkup = (t) => t.replace(/\{\+\+([\s\S]*?)\+\+\}|\{--([\s\S]*?)--\}|\{>>([\s\S]*?)<<\}/g, (_, ins) => ins ?? '');
+const MARKUP_RE = /\{\+\+([\s\S]*?)\+\+\}|\{--([\s\S]*?)--\}|\{>>([\s\S]*?)<<\}/g;
+const cleanMarkup = (t) => t.replace(MARKUP_RE, (_, ins) => ins ?? '');
+// cleanMarkup, plus which line of the original each line of the result comes from: map[i] = original line of line i+1
+// (a line that joins several original lines maps to the one that holds most of its text)
+function cleanWithMap(t) {
+  let out = '', orig = 1, last = 0, m, count = new Map();
+  const map = [];
+  const close = () => {
+    let best = orig, n = -1;
+    for (const [ln, k] of count) if (k > n) { best = ln; n = k; }
+    map.push(best);
+    count = new Map();
+  };
+  const keep = (s) => {
+    for (const ch of s) {
+      out += ch;
+      if (ch === '\n') { if (!count.size) count.set(orig, 0); close(); orig++; }
+      else if (ch.trim()) count.set(orig, (count.get(orig) || 0) + 1);
+    }
+  };
+  const skip = (s) => { for (const ch of s) if (ch === '\n') orig++; };
+  MARKUP_RE.lastIndex = 0;
+  while ((m = MARKUP_RE.exec(t))) {
+    keep(t.slice(last, m.index));
+    if (m[1] != null) { skip('{++'); keep(m[1]); skip('++}'); } else skip(m[0]);
+    last = m.index + m[0].length;
+  }
+  keep(t.slice(last));
+  if (!count.size) count.set(orig, 0);
+  close();
+  return { text: out, map };
+}
+
+// Inline \input / \include of project files (as latexdiff --flatten would), remembering where every line of the
+// result comes from: map[i] = [file, line in the cleaned text of that file].
+function flattenTex(root, get, names) {
+  const lines = [], map = [];
+  const walk = (name, depth, seen) => {
+    const text = get(name);
+    text.split('\n').forEach((line, i) => {
+      const code = line.replace(/(^|[^\\])%.*$/, '$1');
+      const m = depth < 10 && /\\(input|include)\s*\{([^}]*)\}/.exec(code);
+      const target = m && names.find((n) => texBase(n) === texBase(m[2]).replace(/^.*\//, ''));
+      if (!m || !target || seen.has(target)) { lines.push(line); map.push([name, i + 1]); return; }
+      const before = line.slice(0, m.index), after = line.slice(m.index + m[0].length);
+      if (before.trim()) { lines.push(before); map.push([name, i + 1]); }
+      if (m[1] === 'include') { lines.push('\\clearpage'); map.push([name, i + 1]); }
+      walk(target, depth + 1, new Set([...seen, target]));
+      if (m[1] === 'include') { lines.push('\\clearpage'); map.push([name, i + 1]); }
+      if (after.trim()) { lines.push(after); map.push([name, i + 1]); }
+    });
+  };
+  walk(root, 0, new Set([root]));
+  return { text: lines.join('\n'), map };
+}
+
+// Which line of the flattened new text each line of latexdiff's output comes from (latexdiff keeps unchanged
+// lines as they are; changed lines are matched by their words, ignoring the \DIF… markup).
+function stripDif(line) {
+  let out = '', i = 0;
+  while (i < line.length) {
+    const m = /^\\DIF(add|del)(FL)?(begin|end)?(FL)?\b/.exec(line.slice(i));
+    if (!m) {
+      if (line.startsWith('%DIF', i)) break;
+      out += line[i++];
+      continue;
+    }
+    i += m[0].length;
+    if (m[3]) continue; // \DIFaddbegin etc.
+    while (line[i] === ' ') i++;
+    if (line[i] !== '{') continue;
+    let depth = 0, j = i;
+    for (; j < line.length; j++) { if (line[j] === '{' && line[j - 1] !== '\\') depth++; else if (line[j] === '}' && line[j - 1] !== '\\' && --depth === 0) break; }
+    if (m[1] === 'add') out += line.slice(i + 1, j);
+    i = j + 1;
+  }
+  return out;
+}
+function alignDiff(diffText, newText) {
+  const D = diffText.split('\n'), N = newText.split('\n');
+  const MD = globalThis.MDDiff || (require('./public/diff.js'), globalThis.MDDiff);
+  // compare without the \DIF… markup and without spacing, so unchanged text matches exactly
+  const key = (s) => s.replace(/\s+/g, '');
+  const ops = MD.myers(D.map((l) => key(stripDif(l))), N.map(key), 20000);
+  const map = new Array(D.length).fill(0); // D line -> N line (1-based), 0 = unknown yet
+  let d = 0, n = 0;
+  const pending = []; // [dIndex] in the current gap
+  let gapN = [];
+  const words = (s) => new Set((s.match(/[\p{L}\p{N}]{3,}/gu) || []).map((w) => w.toLowerCase()));
+  const flush = () => {
+    for (const di of pending) {
+      const w = words(stripDif(D[di]));
+      // a line with markup but no words (e.g. the closing "}" of \DIFadd{…}): TeX reports the text of the
+      // command at this line, so it belongs with the line before
+      if (!w.size && D[di].trim() && di > 0) { map[di] = map[di - 1]; continue; }
+      let best = 0, bestN = 0;
+      for (const ni of gapN) {
+        const nw = words(N[ni]);
+        let k = 0;
+        for (const x of w) if (nw.has(x)) k++;
+        if (k > best) { best = k; bestN = ni + 1; }
+      }
+      // nothing in common (e.g. a deleted passage): the line where the gap is
+      map[di] = bestN || (gapN.length ? gapN[0] + 1 : Math.min(n + 1, N.length));
+    }
+    pending.length = 0;
+    gapN = [];
+  };
+  for (const o of ops) {
+    if (o.t === 'eq') { flush(); map[d] = n + 1; d++; n++; }
+    else if (o.t === 'del') { pending.push(d); d++; }
+    else { gapN.push(n); n++; }
+  }
+  flush();
+  return map;
+}
 
 // opts.variant:
 //   'clean'    (default) the current text
 //   'baseline' the baseline versions (files without a baseline use their current text) -> build/baseline/
 //   'diff'     the current text with every change since the baseline marked (latexdiff) -> build/diff/
 // (opts.baseline: true is the same as variant 'baseline'.) The variants never overwrite each other's PDF.
+// A line of a compiled source (file name, line) -> { file, line } in the user's files (null if unknown).
+function toSource(sync, file, line) {
+  if (sync.diffMap && file === sync.root) {
+    const hit = sync.diffMap[line - 1];
+    return hit ? { file: hit[0], line: hit[1] } : null;
+  }
+  const m = sync.lineMaps[file];
+  return { file, line: m ? m[line - 1] || line : line };
+}
+// The reverse: a line of the user's file -> the line of the compiled source that holds it.
+function fromSource(sync, file, line) {
+  if (sync.diffMap) {
+    let best = null;
+    sync.diffMap.forEach(([fl, ln], i) => {
+      if (fl !== file || ln > line) return;
+      if (!best || ln > best.ln) best = { ln, i };
+    });
+    return best ? { file: sync.root, line: best.i + 1 } : null;
+  }
+  const m = sync.lineMaps[file];
+  if (!m) return { file, line };
+  const i = m.findIndex((o) => o >= line);
+  return { file, line: i < 0 ? m.length : i + 1 };
+}
+
 function compileTex(p, f, { variant, baseline = false } = {}) {
   variant = variant || (baseline ? 'baseline' : 'clean');
   if (!['clean', 'baseline', 'diff'].includes(variant)) throw httpErr(400, 'Unknown PDF variant');
@@ -332,32 +472,46 @@ function compileTex(p, f, { variant, baseline = false } = {}) {
     // Suggestions {++ ++}/{-- --} and instructions {>> <<} are not LaTeX: compile a cleaned copy
     // (suggestions applied, instructions removed) when any .tex file contains them, or for the other variants.
     let cwd = dir;
+    // For clicking in the PDF: which line of the user's files each line of the compiled sources is.
+    //   lineMaps[file] = original line per line of the compiled copy (absent: same lines)
+    //   diffMap = [file, original line] per line of the generated diff source
+    const sync = { variant, root: f, lineMaps: {}, diffMap: null };
     if (variant !== 'clean' || texs.some((x) => /\{\+\+|\{--|\{>>/.test(current(x)))) {
       cwd = path.join(out, '.src');
       fs.rmSync(cwd, { recursive: true, force: true });
       fs.mkdirSync(cwd, { recursive: true });
-      for (const x of texs) fs.writeFileSync(path.join(cwd, x), cleanMarkup(variant === 'baseline' ? old(x) : current(x)));
+      for (const x of texs) {
+        const cw = cleanWithMap(variant === 'baseline' ? old(x) : current(x));
+        fs.writeFileSync(path.join(cwd, x), cw.text);
+        sync.lineMaps[x] = cw.map;
+      }
     }
     if (variant === 'diff') {
       if (!texs.some((x) => fs.existsSync(baselinePath(p, x))))
         return fail('This project has no baseline yet. Set one with ⇆ (next to + under Files) to get a PDF with the changes.');
       const ld = findLatexdiff();
       if (!ld) return fail('The PDF with changes needs latexdiff. It comes with MacTeX / TeX Live; with Homebrew: brew install latexdiff');
-      // old and new trees side by side; latexdiff --flatten follows \input / \include within each tree
-      const oldDir = path.join(out, '.old'), newDir = path.join(out, '.new');
-      for (const [d, get] of [[oldDir, old], [newDir, current]]) {
-        fs.rmSync(d, { recursive: true, force: true });
-        fs.mkdirSync(d, { recursive: true });
-        for (const x of texs) fs.writeFileSync(path.join(d, x), cleanMarkup(get(x)));
-      }
-      const r = await run(ld, ['--flatten', '--encoding=utf8', path.join(oldDir, f), path.join(newDir, f)], { cwd: newDir, timeout: 120000, maxBuffer: 50e6 });
+      // Both versions with their \input / \include files inlined (by us, to know where every line comes from)
+      const cleanedNew = {};
+      for (const x of texs) cleanedNew[x] = cleanWithMap(current(x));
+      const oldFlat = flattenTex(f, (x) => cleanMarkup(old(x)), texs);
+      const newFlat = flattenTex(f, (x) => cleanedNew[x].text, texs);
+      const oldFile = path.join(out, '.old.tex'), newFile = path.join(out, '.new.tex');
+      fs.writeFileSync(oldFile, oldFlat.text);
+      fs.writeFileSync(newFile, newFlat.text);
+      const r = await run(ld, ['--encoding=utf8', oldFile, newFile], { cwd: out, timeout: 120000, maxBuffer: 50e6 });
       if (r.err || !r.stdout.trim()) return fail('latexdiff could not compare the two versions (see output)', { output: (r.stderr || String(r.err)).slice(-8000) });
       fs.writeFileSync(path.join(cwd, f), r.stdout);
+      // diff line -> flattened new line -> (file, cleaned line) -> (file, original line)
+      sync.diffMap = alignDiff(r.stdout, newFlat.text).map((nl) => {
+        const [file, cl] = newFlat.map[Math.max(0, nl - 1)] || [f, 1];
+        return [file, cleanedNew[file].map[cl - 1] || cl];
+      });
     }
     const args =
-      c.name === 'tectonic' ? ['-X', 'compile', '--outdir', out, '--keep-logs', ...(cwd !== dir ? ['-Z', `search-path=${dir}`] : []), f]
-      : c.name === 'latexmk' ? ['-pdf', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', `-outdir=${out}`, f]
-      : ['-interaction=nonstopmode', '-halt-on-error', '-file-line-error', `-output-directory=${out}`, f];
+      c.name === 'tectonic' ? ['-X', 'compile', '--outdir', out, '--keep-logs', '--synctex', ...(cwd !== dir ? ['-Z', `search-path=${dir}`] : []), f]
+      : c.name === 'latexmk' ? ['-pdf', '-synctex=1', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', `-outdir=${out}`, f]
+      : ['-synctex=1', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', `-output-directory=${out}`, f];
     const pdfName = f.replace(/\.tex$/, '.pdf');
     const pdfPath = path.join(out, pdfName);
     const before = fs.existsSync(pdfPath) ? fs.statSync(pdfPath).mtimeMs : 0;
@@ -367,9 +521,14 @@ function compileTex(p, f, { variant, baseline = false } = {}) {
     if (cwd !== dir) env.TEXINPUTS = `.:${dir}:${process.env.TEXINPUTS || ''}`;
     const r = await run(c.bin, args, { cwd, timeout: 180000, maxBuffer: 20e6, env });
     const output = `${r.stdout}\n${r.stderr}`;
-    let errors = parseTexOutput(output);
-    // line numbers of the generated diff source don't match the user's files
-    if (variant === 'diff') errors = errors.map((e) => ({ ...e, file: null, line: null }));
+    // error line numbers refer to the compiled copy: translate them to the user's files
+    const errors = parseTexOutput(output).map((e) => {
+      if (!e.line) return e;
+      const file = e.file || f;
+      const at = toSource(sync, file, e.line);
+      return at ? { ...e, file: at.file, line: at.line } : { ...e, file: null, line: null };
+    });
+    fs.writeFileSync(path.join(out, pdfName.replace(/\.pdf$/, '.syncmap.json')), JSON.stringify(sync));
     const exists = fs.existsSync(pdfPath);
     const fresh = exists && fs.statSync(pdfPath).mtimeMs > before;
     const ok = !r.err && fresh;
@@ -386,7 +545,7 @@ function compileTex(p, f, { variant, baseline = false } = {}) {
 }
 
 module.exports = {
-  findCompiler, compileTex, resolveTexRoot,
+  findCompiler, compileTex, resolveTexRoot, toSource, fromSource,
   ROOT, PROJECTS, PORT, HEARTBEAT_MS, STALE_MS,
   httpErr, checkName, checkFile, projDir, collabDir, watcherFile, exists, requireProject,
   atomicWrite, readText, readJSON, hash, newId,
