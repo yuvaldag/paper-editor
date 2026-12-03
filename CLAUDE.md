@@ -70,7 +70,7 @@ Other git commands: `node app/cli.js git "X" status|sync|init|connect <url>|auto
 and `node app/cli.js create "X" --git <url>` creates a project by cloning a repository.
 
 ## Baseline (comparison version)
-A file can have a *baseline*: a fixed reference version (e.g. the submitted paper) that the app compares
+A file can have a *baseline*: a fixed reference version that the app compares
 against, showing every difference in teal separately from your pending changes (green/red). It lives at
 `projects/X/.collab/baseline/<file>` — read it (never edit it by hand) when the user asks what changed since the
 baseline, or to restore / reword something relative to it. Set or inspect it with

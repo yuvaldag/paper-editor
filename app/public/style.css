@@ -554,7 +554,6 @@ dialog [data-show-src=git] { margin: 2px 0 8px 24px; }
 /* Current | Baseline switch; while the baseline is shown it is read-only */
 #blView button { font-size: 12px; padding: 1px 9px; }
 #blView button.on { background: var(--panel); color: var(--bl); border-color: var(--bl); font-weight: 600; }
-#blView button#blViewBase { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #baselineBar .bl-ro { display: none; color: var(--bl); font-weight: 600; }
 #baselineBar.viewing .bl-ro { display: inline; }
 #baselineBar.viewing .bl-cmp { display: none; }

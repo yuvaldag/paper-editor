@@ -1698,7 +1698,7 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
     if (!it) return `<span class="lbl">Changed since ${lbl}</span>`;
     const kind = it.del && it.to > it.from ? 'Rewritten' : it.del ? 'Removed' : 'Added';
     const was = it.del.trim() ? `<span class="was" title="${escHtml(it.del)}">was: “${escHtml(it.del.length > 70 ? it.del.slice(0, 70) + '…' : it.del)}”</span>` : '';
-    return `<span class="lbl">${kind} since ${lbl}</span>${kind !== 'Removed' ? was : ''}<button data-act="revert" class="revert" title="Put the baseline's text back here">↶ Revert to ${lbl}</button>`;
+    return `<span class="lbl">${kind} since ${lbl}</span>${kind !== 'Removed' ? was : ''}<button data-act="revert" class="revert" title="Put the baseline's text back here">↶ Revert to baseline</button>`;
   }
   view.dom.addEventListener('mouseleave', scheduleHide);
   view.scrollDOM.addEventListener('scroll', hideTip);

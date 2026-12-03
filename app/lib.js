@@ -7,7 +7,7 @@
 //   .collab/requests/<id>.json  comments / edit requests sent from the app
 //   .collab/watcher.json      heartbeat of the chat watcher script
 //   .collab/conflicts/        user text that could not be saved because the file changed underneath
-//   .collab/baseline/<file>   optional reference version (e.g. the submitted paper); the app shows every
+//   .collab/baseline/<file>   optional reference version; the app shows every
 //                             change relative to it. .collab/baseline/meta.json: { <file>: {label, source, setAt} }
 
 const fs = require('fs');

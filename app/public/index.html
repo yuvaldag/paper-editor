@@ -71,7 +71,7 @@
 
     <div id="baselineBar" hidden>
       <span class="seg" id="blView" title="Show your current text, or the baseline itself (read-only)">
-        <button data-v="cur" class="on">Current</button><button data-v="base" id="blViewBase">Baseline</button>
+        <button data-v="cur" class="on">Current</button><button data-v="base">Baseline</button>
       </span>
       <span class="bl-title bl-cmp">⇆ <b id="blCount">0 changes</b> since <a id="blLabel"></a></span>
       <span class="bl-title bl-ro">Viewing the baseline — read-only</span>
@@ -169,12 +169,12 @@
     <label class="radio"><input type="radio" name="src" value="accepted" checked> The text as it is now <span class="muted">(track changes from here on)</span></label>
     <label class="radio" data-src="git"><input type="radio" name="src" value="git"> A git commit</label>
     <label class="field" data-show-src="git"><select name="rev"></select></label>
-    <label class="radio"><input type="radio" name="src" value="text"> Another file <span class="muted">(e.g. the submitted version)</span></label>
+    <label class="radio"><input type="radio" name="src" value="text"> Another file <span class="muted">(upload or paste)</span></label>
     <div data-show-src="text" class="bl-text">
       <input type="file" name="upload" accept=".tex,.md,.txt,text/*">
       <textarea name="paste" rows="5" placeholder="…or paste the baseline's source here"></textarea>
     </div>
-    <label class="field">Name<input name="label" placeholder="e.g. Submitted version" autocomplete="off"></label>
+    <label class="field">Name<input name="label" placeholder="Baseline" autocomplete="off"></label>
     <label class="radio bl-all"><input type="checkbox" name="all"> Same for all files of this project</label>
     <div class="dlg-actions">
       <button type="button" class="danger ghost" data-act="remove">Remove baseline</button>

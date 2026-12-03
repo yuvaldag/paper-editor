@@ -255,11 +255,10 @@ function renderBaseline() {
   btn.classList.toggle('on', !!bl && S.showBaseline);
   btn.title = bl
     ? (S.showBaseline ? `Hide the changes since “${bl.label}”` : `Show the changes since “${bl.label}”`)
-    : 'Compare with a baseline version (e.g. the submitted paper): show every change relative to it';
+    : 'Compare with a baseline version: show every change relative to it';
   const bar = $('#baselineBar');
   bar.classList.toggle('viewing', S.viewBaseline);
   document.querySelectorAll('#blView button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'base') === S.viewBaseline));
-  if (bl) $('#blViewBase').textContent = bl.label;
   $('#workspace').classList.toggle('viewing-baseline', S.viewBaseline);
   if (!bl || (!S.showBaseline && !S.viewBaseline)) {
     ed.setBaseline(null);
@@ -407,8 +406,6 @@ blDlg.addEventListener('change', (e) => {
     file.text().then((t) => {
       blUpload = { name: file.name, text: t };
       blDlg.querySelector('[name=paste]').value = t;
-      const lab = blDlg.querySelector('[name=label]');
-      if (!lab.value) lab.value = file.name;
     });
   }
 });
@@ -429,15 +426,13 @@ blDlg.addEventListener('click', async (e) => {
   const body = { source: src, all: f.all.checked, label: f.label.value.trim() };
   if (src === 'git') {
     if (!f.rev.value) return toast('Choose a commit.');
-    const o = f.rev.selectedOptions[0];
     body.rev = f.rev.value;
-    if (!body.label) body.label = `${o.dataset.subject || 'commit'} (${f.rev.value.slice(0, 7)})`;
   } else if (src === 'text') {
     body.text = f.paste.value;
     if (!body.text.trim()) return toast('Choose a file or paste the baseline text.');
     body.fileName = blUpload ? blUpload.name : 'pasted text';
-    if (!body.label) body.label = blUpload ? blUpload.name : 'Pasted version';
-  } else if (!body.label) body.label = `Version of ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+  }
+  if (!body.label) body.label = 'Baseline';
   try {
     const r = await api('POST', `${F()}/baseline`, body);
     blDlg.close();
