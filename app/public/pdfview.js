@@ -5,6 +5,8 @@ import * as pdfjsLib from './vendor/pdfjs/pdf.min.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
 
 const GAP = 12; // px between pages
+// Smooth scrolling is not animated in a background page; jump instead, so the PDF is in place when shown.
+const scrollBehavior = () => (document.hidden ? 'auto' : 'smooth');
 
 // Search normalization: Unicode-compatible forms (ligatures like "ﬁ" -> "fi", math italic letters -> plain),
 // lower case, and any run of whitespace -> one space. `map[k]` is the index in the original text of the
@@ -189,7 +191,7 @@ class PdfView {
     const p = this.pages[pageNum - 1];
     if (!p) return false;
     const top = p.el.offsetTop + y * p.scale;
-    this.host.scrollTo({ top: Math.max(0, top - this.host.clientHeight / 3), behavior: 'smooth' });
+    this.host.scrollTo({ top: Math.max(0, top - this.host.clientHeight / 3), behavior: scrollBehavior() });
     const m = document.createElement('div');
     m.className = 'pv-mark';
     m.style.top = `${Math.max(0, y * p.scale - 4)}px`;
@@ -302,7 +304,7 @@ class PdfView {
     this.host.scrollTo({
       top: Math.max(0, el.offsetTop + r.y * el.offsetHeight - this.host.clientHeight / 3),
       left: Math.max(0, el.offsetLeft + r.x * el.offsetWidth - this.host.clientWidth / 3),
-      behavior: 'smooth',
+      behavior: scrollBehavior(),
     });
     setTimeout(() => this.renderVisible(), 400);
   }

@@ -890,6 +890,8 @@ function focusChange(h) {
   S.focusHunk = h.idx;
   renderChangePos();
   ed.scrollTo(h.pos);
+  // The PDF follows: show the same place there (when the PDF pane is open).
+  if (isTex() && S.pdfOpen && !S.viewBaseline) showLineInPdf(ed.view.state.doc.lineAt(Math.min(h.pos, ed.view.state.doc.length)).number, { quiet: true });
   setTimeout(() => {
     document.querySelectorAll('#editorHost .cm-focus-hunk').forEach((x) => x.classList.remove('cm-focus-hunk'));
     document.querySelectorAll(`#editorHost [data-h="${h.idx}"]`).forEach((x) => x.classList.add('cm-focus-hunk'));
@@ -1096,13 +1098,17 @@ async function pdfToSource(page, x, y) {
 // "Find cursor": show where the line with the cursor is in the PDF.
 async function sourceToPdf() {
   if (!S.lastCompile || !S.lastCompile.pdf) return toast('Compile the PDF first.');
-  const doc = ed.view.state.doc;
-  const line = doc.lineAt(ed.getSelection().from).number;
+  showLineInPdf(ed.view.state.doc.lineAt(ed.getSelection().from).number);
+}
+// Scroll the PDF to a line of the current file (SyncTeX) and flash a marker there.
+// quiet: no messages when it can't (used to follow Claude's changes while stepping through them).
+async function showLineInPdf(line, { quiet = false } = {}) {
+  if (!S.lastCompile || !S.lastCompile.pdf) return quiet || toast('Compile the PDF first.');
   let r;
   try { r = await api('GET', synctexUrl({ file: S.file, line })); }
-  catch (e) { return toast(e.status === 404 ? 'That part of the text is not in this PDF.' : e.message); }
+  catch (e) { return quiet || toast(e.status === 404 ? 'That part of the text is not in this PDF.' : e.message); }
   const v = await viewer();
-  if (!v.show(r.page, r.y, r.x)) toast('Recompile to update the PDF.');
+  if (!v.show(r.page, r.y, r.x) && !quiet) toast('Recompile to update the PDF.');
 }
 $('#pdfSync').onmousedown = (e) => e.preventDefault(); // keep the editor's cursor
 $('#pdfSync').onclick = () => sourceToPdf();
