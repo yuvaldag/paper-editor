@@ -577,7 +577,7 @@ function renderFiles() {
     .map(
       (f) => `<li data-f="${esc(f.name)}" class="${f.name === S.file ? 'active' : ''}" title="Double-click to rename">${f.name.endsWith('.tex') ? '<span class="ftype">TeX</span>' : '📄'} ${esc(f.name)}${
         f.pending ? '<span class="pend" title="Has suggested changes to review">● changes</span>' : ''
-      }${f.baselineHash && f.baselineHash !== f.baseHash && !f.pending ? '<span class="bl-pend" title="Differs from its baseline">Δ</span>' : ''}</li>`
+      }${f.baselineHash && f.baselineHash !== f.baseHash && !f.pending ? '<span class="bl-pend" title="Differs from its baseline">Δ</span>' : ''}<button class="fdel" title="Delete this file">✕</button></li>`
     )
     .join('');
 }
@@ -1672,8 +1672,73 @@ $('#projectList').onclick = (e) => {
 };
 $('#fileList').onclick = (e) => {
   const li = e.target.closest('li');
+  if (li && e.target.closest('.fdel')) return deleteFile(li.dataset.f);
   if (li && !S.renaming && li.dataset.f !== S.file) openFile(li.dataset.f);
 };
+// ---------------- panes: show / hide and drag to resize (remembered in this browser) ----------------
+const LAYOUT_KEY = 'mds-layout';
+const layout = (() => {
+  const d = { side: null, comments: null, pdf: 50, sideOpen: true, commentsOpen: true };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}') }; } catch { return d; }
+})();
+function applyLayout(save = true) {
+  const app = $('#app');
+  app.classList.toggle('no-side', !layout.sideOpen);
+  app.classList.toggle('no-comments', !layout.commentsOpen);
+  if (layout.side) app.style.setProperty('--side-w', layout.side + 'px'); else app.style.removeProperty('--side-w');
+  if (layout.comments) app.style.setProperty('--comments-w', layout.comments + 'px'); else app.style.removeProperty('--comments-w');
+  $('#workspace').style.setProperty('--pdf-w', layout.pdf + '%');
+  $('#sideToggle').classList.toggle('on', layout.sideOpen);
+  $('#commentsToggle').classList.toggle('on', layout.commentsOpen);
+  if (save) try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch {}
+}
+$('#sideToggle').onclick = () => { layout.sideOpen = !layout.sideOpen; applyLayout(); };
+$('#commentsToggle').onclick = () => { layout.commentsOpen = !layout.commentsOpen; applyLayout(); };
+// Drag a pane's edge; double-click it to go back to the default size.
+function dragResizer(el, onMove, onReset) {
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('dragging');
+    document.body.classList.add('resizing');
+    const move = (ev) => { onMove(ev.clientX); applyLayout(false); };
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.classList.remove('dragging');
+      document.body.classList.remove('resizing');
+      applyLayout();
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  });
+  el.addEventListener('dblclick', () => { onReset(); applyLayout(); });
+}
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+dragResizer($('#sideResizer'), (x) => { layout.side = Math.round(clamp(x, 140, innerWidth * 0.4)); }, () => { layout.side = null; });
+dragResizer($('#commentsResizer'), (x) => { layout.comments = Math.round(clamp(innerWidth - x, 200, innerWidth * 0.5)); }, () => { layout.comments = null; });
+dragResizer($('#pdfResizer'), (x) => {
+  const r = $('#workspace').getBoundingClientRect();
+  layout.pdf = Math.round(clamp(((r.right - x) / r.width) * 100, 15, 85) * 10) / 10;
+}, () => { layout.pdf = 50; });
+applyLayout(false);
+
+// ✕ on a file: delete it (it goes to the project's .collab/trash; the notice offers Undo).
+async function deleteFile(f) {
+  if (!confirm(`Delete ${f}?\n\nIt is moved to the project's trash (.collab/trash) and can be restored with Undo.${S.git && S.git.remote ? ' The next git sync removes it from the remote too.' : ''}`)) return;
+  try {
+    if (f === S.file) await flushSave();
+    const r = await api('DELETE', `${P()}/file/${enc(f)}`);
+    if (f === S.file) await openProject(S.project);
+    else { await refreshState(); renderFiles(); }
+    toast(`Deleted ${f}.`, 10000, { label: 'Undo', fn: async () => {
+      try { await api('POST', `${P()}/file/${enc(f)}/restore`, { trash: r.trash }); await refreshState(); renderFiles(); toast(`Restored ${f}.`); }
+      catch (x) { toast(x.message, 6000); }
+    } });
+  } catch (x) {
+    toast(x.message, 6000);
+  }
+}
 // Double-click a file to rename it in place (Enter saves, Esc cancels).
 $('#fileList').addEventListener('dblclick', (e) => {
   const li = e.target.closest('li');

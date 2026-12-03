@@ -148,6 +148,43 @@ function writeDoc(p, f, base, current) {
   atomicWrite(filePath(p, f), current);
   atomicWrite(basePath(p, f), base);
 }
+// Delete a document: it is moved, with its accepted text and baseline copies, to .collab/trash/<stamp>/ so it
+// can be restored. Returns the trash folder name.
+function deleteFile(p, f) {
+  checkFile(f);
+  const src = filePath(p, f);
+  if (!fs.existsSync(src)) throw httpErr(404, `No file "${f}"`);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const dir = path.join(collabDir(p), 'trash', stamp);
+  for (const [from, sub] of [[src, ''], [basePath(p, f), 'base'], [baselinePath(p, f), 'baseline']]) {
+    if (!fs.existsSync(from)) continue;
+    const to = path.join(dir, sub, f);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.renameSync(from, to);
+  }
+  const g = readGroups(p, f);
+  if (g.length) { atomicWrite(path.join(dir, 'groups.json'), JSON.stringify(g)); saveGroups(p, f, []); }
+  return stamp;
+}
+// Undo deleteFile.
+function restoreFile(p, f, stamp) {
+  checkFile(f);
+  if (!/^[0-9TZ-]+$/.test(stamp || '')) throw httpErr(400, 'Bad trash entry');
+  const dir = path.join(collabDir(p), 'trash', stamp);
+  const dst = filePath(p, f);
+  if (fs.existsSync(dst)) throw httpErr(409, `A file named "${f}" already exists`);
+  if (!fs.existsSync(path.join(dir, f))) throw httpErr(404, 'Nothing to restore');
+  for (const [sub, to] of [['', dst], ['base', basePath(p, f)], ['baseline', baselinePath(p, f)]]) {
+    const from = path.join(dir, sub, f);
+    if (!fs.existsSync(from)) continue;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.renameSync(from, to);
+  }
+  const g = readJSON(path.join(dir, 'groups.json'), null);
+  if (g) saveGroups(p, f, g);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 // ---------- logical change groups (see MDDiff.matchGroups in public/diff.js) ----------
 // .collab/groups.json: { <file>: [{ id, label, request, at, hunks: [sig] }] }
 require('./public/diff.js');
@@ -635,6 +672,6 @@ module.exports = {
   listProjects, listFiles, createProject, createFile, renameFile, readDoc, writeDoc, saveConflict,
   baselinePath, readBaseline, setBaseline, clearBaseline,
   listRequests, getRequest, saveRequest, deleteRequest,
-  readGroups, groupChanges,
+  readGroups, groupChanges, deleteFile, restoreFile,
   pidAlive, watchStatus,
 };

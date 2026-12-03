@@ -25,7 +25,10 @@
   </aside>
 
   <main id="main">
+    <div class="pane-resizer" id="sideResizer" title="Drag to resize the sidebar"></div>
+    <div class="pane-resizer right" id="commentsResizer" title="Drag to resize the comments pane"></div>
     <header id="topbar">
+      <button id="sideToggle" class="ghost pane-btn" title="Show / hide the sidebar (projects, files, outline)">◧</button>
       <div id="crumb"></div>
       <div id="watchBadge" class="badge off"></div>
       <div class="spacer"></div>
@@ -47,6 +50,7 @@
       </span>
       <button id="searchBtn" class="ghost" title="Search in this document (⌘F)">🔍</button><button id="smartBtn" class="ghost" title="Smart search: describe what you are looking for, and Claude finds the places">✨ Smart search</button>
       <button id="rawToggle" class="ghost" title="Show the raw source (no rendering)">Show source</button>
+      <button id="commentsToggle" class="ghost pane-btn" title="Show / hide the comments &amp; requests pane">💬</button>
     </header>
 
     <div id="smartBar" hidden><input id="smartInput" type="text" placeholder="Describe what to find, e.g. “where we claim the work fraction is 1/2”" spellcheck="false" autocomplete="off"><button id="smartGo" class="primary">Search</button><span id="smartStatus"></span><span id="smartNav" hidden><button id="smartPrev" class="ghost" title="Previous result">↑</button><b id="smartPos"></b><button id="smartNext" class="ghost" title="Next result">↓</button></span><span id="smartWhy"></span><button id="smartClose" class="ghost" title="Close (Esc)">✕</button></div>
@@ -91,7 +95,7 @@
       <button id="blHide" class="ghost bl-cmp" title="Hide the comparison (⇆ Baseline in the toolbar shows it again)">Hide</button>
     </div>
     <div id="texErrors" hidden></div>
-    <div id="workspace"><div id="editorHost"></div><div id="pdfPane" hidden><div id="pdfHead"><span class="seg" id="pdfVariant" title="Which PDF to build"><button data-pv="clean" class="on" title="The paper as it is now">Clean</button><button data-pv="diff" title="The paper with every change since the baseline marked: additions in blue, deletions struck through in red (uses latexdiff)">With changes</button></span><span id="pdfWhat"></span><span class="spacer"></span><button id="pdfFindBtn" class="ghost" title="Search in the PDF (⌘F after clicking in the PDF)">🔍</button><button id="pdfSync" class="ghost" title="Show where the cursor is in the PDF. (Double-click the PDF to jump to the text.)">⇢ Find cursor</button><button id="pdfZoomOut" class="ghost" title="Zoom out">−</button><button id="pdfZoomIn" class="ghost" title="Zoom in">+</button><button id="pdfDownload" class="ghost" title="Download this PDF">⤓ Download</button></div><div id="pdfFindBar" hidden><input id="pdfFindInput" type="text" placeholder="Search the PDF" spellcheck="false" autocomplete="off"><span id="pdfFindCount"></span><button id="pdfFindPrev" class="ghost" title="Previous match (⇧Enter)">↑</button><button id="pdfFindNext" class="ghost" title="Next match (Enter)">↓</button><button id="pdfFindClose" class="ghost" title="Close (Esc)">✕</button></div><div id="pdfView" title="Double-click to jump to this place in the text"></div><div id="pdfEmpty">Compile to see the PDF.</div></div></div>
+    <div id="workspace"><div id="editorHost"></div><div id="pdfPane" hidden><div class="pane-resizer" id="pdfResizer" title="Drag to resize the PDF"></div><div id="pdfHead"><span class="seg" id="pdfVariant" title="Which PDF to build"><button data-pv="clean" class="on" title="The paper as it is now">Clean</button><button data-pv="diff" title="The paper with every change since the baseline marked: additions in blue, deletions struck through in red (uses latexdiff)">With changes</button></span><span id="pdfWhat"></span><span class="spacer"></span><button id="pdfFindBtn" class="ghost" title="Search in the PDF (⌘F after clicking in the PDF)">🔍</button><button id="pdfSync" class="ghost" title="Show where the cursor is in the PDF. (Double-click the PDF to jump to the text.)">⇢ Find cursor</button><button id="pdfZoomOut" class="ghost" title="Zoom out">−</button><button id="pdfZoomIn" class="ghost" title="Zoom in">+</button><button id="pdfDownload" class="ghost" title="Download this PDF">⤓ Download</button></div><div id="pdfFindBar" hidden><input id="pdfFindInput" type="text" placeholder="Search the PDF" spellcheck="false" autocomplete="off"><span id="pdfFindCount"></span><button id="pdfFindPrev" class="ghost" title="Previous match (⇧Enter)">↑</button><button id="pdfFindNext" class="ghost" title="Next match (Enter)">↓</button><button id="pdfFindClose" class="ghost" title="Close (Esc)">✕</button></div><div id="pdfView" title="Double-click to jump to this place in the text"></div><div id="pdfEmpty">Compile to see the PDF.</div></div></div>
     <div id="empty" hidden>
       <h2>No project selected</h2>
       <p>Create a project with the <b>+</b> next to “Projects”, or ask a Claude chat in this folder to

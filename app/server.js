@@ -330,6 +330,18 @@ async function handleApi(req, res, parts, url) {
           variant: url.searchParams.get('variant') || (url.searchParams.get('baseline') === '1' ? 'baseline' : 'clean'),
           force: url.searchParams.get('force') === '1',
         }));
+      // Delete a file (moved to .collab/trash, see L.deleteFile) and undo it.
+      if (rest.length === 2 && m === 'DELETE') {
+        const trash = L.deleteFile(p, f);
+        Git.noteEdit(p);
+        return send(res, 200, { ok: true, trash });
+      }
+      if (rest[2] === 'restore' && m === 'POST') {
+        const b = await readBody(req);
+        L.restoreFile(p, f, str(b.trash));
+        Git.noteEdit(p);
+        return send(res, 200, { ok: true });
+      }
       if (rest[2] === 'rename' && m === 'POST') {
         const b = await readBody(req);
         let name = str(b.name).trim();
