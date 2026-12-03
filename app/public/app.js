@@ -620,10 +620,12 @@ function anchor(r, text) {
 }
 const isClosed = (r) => r.status === 'done' || r.status === 'read';
 function renderHighlights() {
+  // The current smart-search result is highlighted in every mode (also while reviewing Claude's changes).
+  const hit = S.smartHit && S.smartHit.file === S.file && !S.viewBaseline ? [{ from: S.smartHit.from, to: S.smartHit.to, cls: 'smart' }] : [];
   if (S.viewBaseline) return ed.setAnnotations([]);
-  if (S.reviewing && !(S.draft && !form.hidden)) return ed.setAnnotations([]);
+  if (S.reviewing && !(S.draft && !form.hidden)) return ed.setAnnotations(hit);
   const text = ed.getDoc();
-  const list = [];
+  const list = [...hit];
   for (const r of S.requests) {
     if (!r.quote || r.file !== S.file) continue;
     if (r.type === 'message' ? r.status !== 'unread' : r.status === 'done') continue;
@@ -1370,6 +1372,8 @@ function openSmartBar() {
   $('#smartInput').select();
 }
 function closeSmartBar() {
+  S.smartHit = null;
+  renderHighlights();
   $('#smartBar').hidden = true;
   $('#smartBtn').classList.remove('on');
 }
@@ -1423,9 +1427,13 @@ function goSmart(k) {
   renderSmart();
   const x = sm.results[sm.k];
   const at = locateResult(x);
-  if (!at) return toast('That passage is no longer in the text.');
-  ed.select(at.from, at.to);
+  if (!at) { S.smartHit = null; renderHighlights(); return toast('That passage is no longer in the text.'); }
+  S.smartHit = { file: S.file, from: at.from, to: at.to };
+  renderHighlights();
+  ed.select(at.from, at.from);
   ed.scrollTo(at.from);
+  // Line heights of a long rendered document are only estimates until measured: scroll once more after layout.
+  setTimeout(() => { if (S.smartHit && S.smartHit.from === at.from) ed.scrollTo(at.from); }, 250);
   if (isTex() && S.pdfOpen && !S.viewBaseline) showLineInPdf(at.line, { quiet: true });
 }
 async function openSmartResults(id, k = 0) {
