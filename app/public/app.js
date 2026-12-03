@@ -1179,6 +1179,15 @@ function scheduleCompile() {
   clearTimeout(S.compileT);
   S.compileT = setTimeout(compile, 1200);
 }
+// Keep the PDF up to date: whenever the LaTeX text differs from what was last compiled (your edits once saved,
+// Claude's edits, accepted or rejected changes, another variant), recompile. Checked every few seconds, also
+// with the PDF pane closed; an unchanged text costs nothing (the server hands back the PDF it already has).
+const AUTO_COMPILE_MS = 4000;
+const compileKey = () => `${S.project}\n${S.file}\n${S.viewBaseline ? 'baseline' : pdfVariant()}\n${S.doc ? S.doc.hash : ''}`;
+setInterval(() => {
+  if (!isTex() || !S.doc || S.compiling || S.dirty || S.saving) return; // typing: wait until it is saved
+  if (compileKey() !== S.compiledKey) compile();
+}, AUTO_COMPILE_MS);
 // force: compile even if nothing changed (the ▶ Compile PDF button). Otherwise the server hands back the
 // PDF it already has when nothing changed, e.g. when switching between Clean and With changes.
 async function compile({ force = false } = {}) {
@@ -1192,8 +1201,10 @@ async function compile({ force = false } = {}) {
   try {
     const asBaseline = S.viewBaseline;
     const variant = asBaseline ? 'baseline' : pdfVariant();
+    const key = compileKey();
     const r = await api('POST', `${F()}/compile?variant=${variant}${force ? '&force=1' : ''}`);
     if (S.file !== file || variant !== (S.viewBaseline ? 'baseline' : pdfVariant())) return;
+    S.compiledKey = key; // also after errors: the next change (not this text again) triggers the next compile
     S.lastCompile = r;
     const nErr = r.errors.filter((e) => e.kind === 'error').length;
     const nWarn = r.errors.length - nErr;
