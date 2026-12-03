@@ -167,7 +167,7 @@ async function handleApi(req, res, parts, url) {
       const files = L.listFiles(p).map((f) => {
         const d = L.readDoc(p, f);
         const bl = L.readText(L.baselinePath(p, f));
-        return { name: f, hash: L.hash(d.current), baseHash: L.hash(d.base), pending: d.current !== d.base, baselineHash: bl == null ? null : L.hash(bl) };
+        return { name: f, hash: L.hash(d.current), baseHash: L.hash(d.base), pending: d.current !== d.base, baselineHash: bl == null ? null : L.hash(bl), groupsHash: L.hash(JSON.stringify(L.readGroups(p, f))) };
       });
       return send(res, 200, { files, watch: L.watchStatus(p), requests: L.listRequests(p), git: Git.cachedStatus(p) });
     }
@@ -283,7 +283,8 @@ async function handleApi(req, res, parts, url) {
       if (rest.length === 2 && m === 'GET') {
         const d = L.readDoc(p, f);
         const bl = L.readBaseline(p, f);
-        return send(res, 200, { ...d, hash: L.hash(d.current), baseHash: L.hash(d.base), baseline: bl, baselineHash: bl ? L.hash(bl.text) : null });
+        const groups = L.readGroups(p, f);
+        return send(res, 200, { ...d, hash: L.hash(d.current), baseHash: L.hash(d.base), baseline: bl, baselineHash: bl ? L.hash(bl.text) : null, groups, groupsHash: L.hash(JSON.stringify(groups)) });
       }
       // The baseline (reference version) that changes are shown against.
       //   source 'accepted': the file's accepted text now · 'text': given text · 'git': the file at commit `rev`

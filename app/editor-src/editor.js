@@ -1636,7 +1636,7 @@ const highlight = HighlightStyle.define([
 
 const mdLanguage = [markdown({ base: markdownLanguage, extensions: [MathExt] }), syntaxHighlighting(highlight)];
 
-function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl, onBlocked, baselineLabel } = {}) {
+function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl, onBlocked, baselineLabel, hunkInfo } = {}) {
   assetUrlFn = assetUrl || null;
   blockedFn = onBlocked || null;
   const previewConf = new Compartment();
@@ -1720,16 +1720,26 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
     if (!el.isConnected) return;
     clearHover();
     tipTarget = target;
-    if (target.kind === 'hunk') view.dom.querySelectorAll(`[data-h="${target.idx}"]`).forEach((x) => x.classList.add('cm-hovered'));
+    const info = target.kind === 'hunk' && hunkInfo ? hunkInfo(target.idx) : null;
+    if (target.kind === 'hunk') for (const i of info ? info.ids : [target.idx]) view.dom.querySelectorAll(`[data-h="${i}"]`).forEach((x) => x.classList.add('cm-hovered'));
     else if (target.kind === 'base') view.dom.querySelectorAll(`[data-b="${target.idx}"]`).forEach((x) => x.classList.add('cm-bl-hovered'));
     else el.classList.add('cm-hovered');
-    tip.innerHTML = target.kind === 'base' ? baseTipHTML(target.idx) : BTN[target.kind];
+    tip.innerHTML = target.kind === 'base' ? baseTipHTML(target.idx) : target.kind === 'hunk' ? hunkTipHTML(info) : BTN[target.kind];
     tip.classList.toggle('base', target.kind === 'base');
     tip.hidden = false;
     const r = el.getClientRects()[0] || el.getBoundingClientRect();
     const top = r.top - tip.offsetHeight - 6;
     tip.style.top = `${top < 6 ? r.bottom + 6 : top}px`;
     tip.style.left = `${Math.max(6, Math.min(x - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 6))}px`;
+  }
+  // One of Claude's changes; when it is part of a logical change made in several places, say so (accept /
+  // reject then apply to all of them).
+  function hunkTipHTML(info) {
+    if (!info || (!info.label && info.n < 2)) return BTN.hunk;
+    const lbl = info.label ? `<span class="lbl group" title="${escHtml(info.label)}">${escHtml(info.label)}</span>` : '<span class="lbl">Claude</span>';
+    const parts = info.n > 1 ? `<span class="parts">place ${info.place} of ${info.n}</span>` : '';
+    const all = info.n > 1 ? ' all' : '';
+    return `${lbl}${parts}<button data-act="accept" class="ok">✓ Accept${all}</button><button data-act="reject" class="no">✕ Reject${all}</button>`;
   }
   function baseTipHTML(idx) {
     const v = view.state.field(baselineField, false);

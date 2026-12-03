@@ -30,7 +30,7 @@ folder, so no server or account is involved apart from git remotes you choose to
   with accept/reject) and *Instruct* (purple notes in the text that you send to Claude, all at once or one at a time from the note's hover bar). Select text, or
   click inside a note or suggestion, to change it into plain text, a suggestion or an instruction.
 - **Tracked changes**: Claude's insertions and deletions are shown inline; hover one to accept or reject
-  it, or step through them one by one with ✓ Accept / ✕ Reject in the review bar, which shows which change you are on (e.g. 3 / 12) and has ⤒ First to jump back to the first one. With the PDF pane open, the PDF follows to the same place. If you'd rather not review, tick **auto-accept** above the comments: Claude's edits to that project are then accepted as they arrive (off by default; remembered per project in this browser). Your own typing is saved directly, and Claude's edits arriving while you type never move your cursor (a notice offers to jump to the first change).
+  it, or step through them one by one with ✓ Accept / ✕ Reject in the review bar, which shows which change you are on (e.g. 3 / 12) and has ⤒ First to jump back to the first one. With the PDF pane open, the PDF follows to the same place. Claude groups its edits into **logical changes**: an edit made in several places (say, renaming a symbol everywhere) is one change with a label, accepted or rejected as a whole, and 📍 in the review bar steps through its places. If you'd rather not review, tick **auto-accept** above the comments: Claude's edits to that project are then accepted as they arrive (off by default; remembered per project in this browser). Your own typing is saved directly, and Claude's edits arriving while you type never move your cursor (a notice offers to jump to the first change).
 - **Outline**: sections and subsections (markdown and LaTeX) at the bottom of the sidebar; click to jump
   (with the PDF pane open, the PDF jumps to the same section).
 - **Messages from Claude**: a chat can ask you something or flag an issue, optionally pinned to a passage.
@@ -64,6 +64,7 @@ while waiting and wakes the chat only when you send something from the app.
 node app/cli.js list                              # projects, watch status, open requests
 node app/cli.js create "<name>" [--git <url>]     # new project, optionally cloned from git
 node app/cli.js watch "<name>"                    # block until the app sends requests
+node app/cli.js group "<name>" <file> "label" [--lines 12-30,85]  # make edits one logical change
 node app/cli.js done "<name>" <id> "note"         # mark a request handled
 node app/cli.js message "<name>" "text" [--file f.md] [--quote "exact text"]
 node app/cli.js compile "<name>" paper.tex        # build projects/<name>/build/paper.pdf
@@ -79,6 +80,7 @@ projects/<project>/
   build/                   compiled PDFs
   .collab/base/<file>      last accepted text; the diff against it is shown as tracked changes
   .collab/requests/*.json  comments, requests and messages
+  .collab/groups.json      Claude's edits grouped into logical changes
   .collab/watcher.json     heartbeat of the watching chat
   .collab/git.json         sync settings and merge state
 ```

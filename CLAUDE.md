@@ -30,8 +30,13 @@ text with context, comment) and the steps:
    Questions (a comment or request that asks something rather than asking for a change): answer in the
    done-note with `--answer`, and don't edit: `node app/cli.js done "X" <id> --answer "the answer"`.
    After editing a `.tex` file run `node app/cli.js compile "X" file.tex` and fix any errors you introduced.
-2. `node app/cli.js done "X" <id> "short note of what you changed"` for each request.
-3. Relaunch `node app/cli.js watch "X"` in the background. Always do this, so the project stays watched.
+2. Group your edits into logical changes; the user accepts or rejects each one as a unit. One change spread over
+   several places (a renamed symbol, a definition and its uses) is one group; unrelated edits are separate groups.
+   After each logical change: `node app/cli.js group "X" <file> "short label" --lines 120-125,300` (lines of the
+   file as it is now; without `--lines` it takes all your changes not yet grouped). Anything still ungrouped at
+   `done` becomes one change named after the request.
+3. `node app/cli.js done "X" <id> "short note of what you changed"` for each request.
+4. Relaunch `node app/cli.js watch "X"` in the background. Always do this, so the project stays watched.
 
 If the watcher prints that another watcher took over, stop — another chat is watching.
 

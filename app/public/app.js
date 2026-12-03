@@ -9,7 +9,7 @@ const S = {
   requests: [], watch: { state: 'off' },
   raw: localStorage.getItem('mds-raw') === '1',
   dirty: false, saving: false, saveAgain: false, saveT: null,
-  reviewing: false, segments: null, hunks: [], focusHunk: -1,
+  reviewing: false, segments: null, hunks: [], units: [], focusUnit: null, unitPlace: 0,
   sel: null, hotReq: null, lastReqJSON: '', replyTo: null,
   editMode: localStorage.getItem('mds-editmode') || 'edit', sentKey: '',
   showBaseline: localStorage.getItem('mds-baseline') !== '0', blFocus: -1,
@@ -23,6 +23,11 @@ const isTex = () => !!S.file && S.file.endsWith('.tex');
 const ed = MDEditor.create($('#editorHost'), {
   onChange: onUserEdit,
   onResolve: (idx, accept) => resolveHunk(idx, accept),
+  // the logical change a hunk belongs to: all its hunks, its label, and which place this is
+  hunkInfo: (idx) => {
+    const u = S.unitOf && S.unitOf.get(idx);
+    return u ? { ids: u.idxs, label: u.label, place: u.idxs.indexOf(idx) + 1, n: u.idxs.length } : null;
+  },
   onSendNote: (from) => sendNotes(from),
   baselineLabel: () => (S.doc && S.doc.baseline ? S.doc.baseline.label : 'baseline'),
   assetUrl: (f) => (S.project ? `${P()}/asset/${f.split('/').map(enc).join('/')}` : null),
@@ -170,7 +175,7 @@ async function refreshState() {
     if (isTex() && S.pdfOpen && !S.lastCompile) compile();
     return;
   }
-  if ((f.hash !== S.doc.hash || f.baseHash !== S.doc.baseHash) && !S.dirty && !S.saving) await loadFile();
+  if ((f.hash !== S.doc.hash || f.baseHash !== S.doc.baseHash || (f.groupsHash && f.groupsHash !== S.doc.groupsHash)) && !S.dirty && !S.saving) await loadFile();
   else if ((f.baselineHash || null) !== (S.doc.baselineHash || null)) await reloadBaseline();
 }
 
@@ -195,10 +200,12 @@ async function loadFile() {
     pop.hidden = true;
     S.segments = MDDiff.buildSegments(d.base, d.current);
     S.hunks = ed.setReview(S.segments);
+    buildUnits();
     renderChangePos();
   } else {
     S.segments = null;
     S.hunks = [];
+    S.units = [];
   }
   renderHighlights();
   renderMarks();
@@ -208,7 +215,7 @@ async function loadFile() {
   if (pending && !S.autoNoteFix) await autoAcceptNoteRemovals();
   // Auto-accept (opt-in per project): take Claude's edits as they arrive instead of reviewing them.
   if (S.reviewing && autoAcceptOn() && !S.autoAccepting) {
-    const n = S.hunks.length;
+    const n = S.units.length;
     S.autoAccepting = true;
     try { await resolveHunk(-1, true); } finally { S.autoAccepting = false; }
     if (n) toast(`Accepted ${n} change${n > 1 ? 's' : ''} from Claude automatically.`, 5000);
@@ -216,8 +223,8 @@ async function loadFile() {
   }
   // New changes from Claude: never move the user's cursor; offer to jump there instead.
   if (pending && !fresh && !S.autoNoteFix && d.hash !== prevHash && S.reviewing && S.hunks.length > hadChanges) {
-    const n = S.hunks.length;
-    toast(`Claude made ${n} change${n > 1 ? 's' : ''}.`, 10000, { label: 'Go to first change', fn: () => S.hunks.length && focusChange(S.hunks[0]) });
+    const n = S.units.length;
+    toast(`Claude made ${n} change${n > 1 ? 's' : ''}.`, 10000, { label: 'Go to first change', fn: () => S.units.length && focusChange(S.units[0]) });
   }
 }
 
@@ -779,7 +786,7 @@ function onReviewEdit(changes) {
   S.dirty = true;
   setTimeout(() => {
     if (base === current) { S.reviewing = false; ed.setReview(null); $('#reviewBar').hidden = true; }
-    else { S.hunks = ed.setReview(S.segments); renderChangePos(); }
+    else { S.hunks = ed.setReview(S.segments); buildUnits(); renderChangePos(); }
     renderMarks();
     scheduleBaseline();
   }, 0);
@@ -898,11 +905,30 @@ async function flushSave() {
 }
 
 // ---------------- review: accept / reject ----------------
+// Claude groups its edits into logical changes (cli.js group). A "unit" is one logical change: the hunks of a
+// group (possibly far apart), or a single hunk that is in no group. Review steps through units, and accept /
+// reject always applies to a whole unit.
+function buildUnits() {
+  const owner = MDDiff.matchGroups(S.segments, (S.doc && S.doc.groups) || []);
+  const labels = new Map(((S.doc && S.doc.groups) || []).map((g) => [g.id, g.label]));
+  const byKey = new Map();
+  for (const h of S.hunks) {
+    const g = owner.get(h.idx), key = g || `h${h.idx}`;
+    if (!byKey.has(key)) byKey.set(key, { key, label: g ? labels.get(g) : '', idxs: [], places: [], pos: h.pos });
+    const u = byKey.get(key);
+    u.idxs.push(h.idx);
+    u.places.push(h.pos);
+  }
+  S.units = [...byKey.values()].sort((a, b) => a.pos - b.pos);
+  S.unitOf = new Map();
+  for (const u of S.units) for (const i of u.idxs) S.unitOf.set(i, u);
+}
 async function resolveHunk(idx, accept) {
   await flushSave();
   if (!S.segments) return;
-  const at = idx === -1 ? null : (S.hunks.find((h) => h.idx === idx) || {}).pos;
-  const out = MDDiff.resolve(S.segments, idx, accept);
+  const u = idx === -1 ? null : S.unitOf && S.unitOf.get(idx);
+  const at = idx === -1 ? null : u ? u.pos : (S.hunks.find((h) => h.idx === idx) || {}).pos;
+  const out = MDDiff.resolve(S.segments, u ? u.idxs : idx, accept);
   const base = accept ? out : S.doc.base;
   const current = accept ? S.doc.current : out;
   try {
@@ -916,47 +942,59 @@ async function resolveHunk(idx, accept) {
 }
 // The first change at or after `pos` (wrapping around), highlighted with its accept / reject bar open.
 function goToChangeAfter(pos) {
-  if (!S.reviewing || !S.hunks.length) { toast('All of Claude’s changes are reviewed.', 3000); return; }
-  focusChange(S.hunks.find((h) => h.pos >= pos) || S.hunks[0]);
+  if (!S.reviewing || !S.units.length) { toast('All of Claude’s changes are reviewed.', 3000); return; }
+  focusChange(S.units.find((u) => u.pos >= pos) || S.units[0]);
 }
-function focusChange(h) {
-  S.focusHunk = h.idx;
+// Highlight a logical change (all its places) and show its `place`-th place (and the same spot in the PDF).
+function focusChange(u, place = 0) {
+  S.focusUnit = u.key;
+  S.unitPlace = place;
   renderChangePos();
-  ed.scrollTo(h.pos);
-  // The PDF follows: show the same place there (when the PDF pane is open).
-  if (isTex() && S.pdfOpen && !S.viewBaseline) showLineInPdf(ed.view.state.doc.lineAt(Math.min(h.pos, ed.view.state.doc.length)).number, { quiet: true });
+  const pos = u.places[place], idx = u.idxs[place];
+  ed.scrollTo(pos);
+  if (isTex() && S.pdfOpen && !S.viewBaseline) showLineInPdf(ed.view.state.doc.lineAt(Math.min(pos, ed.view.state.doc.length)).number, { quiet: true });
   setTimeout(() => {
     document.querySelectorAll('#editorHost .cm-focus-hunk').forEach((x) => x.classList.remove('cm-focus-hunk'));
-    document.querySelectorAll(`#editorHost [data-h="${h.idx}"]`).forEach((x) => x.classList.add('cm-focus-hunk'));
-    ed.showChangeBar(h.idx);
+    for (const i of u.idxs) document.querySelectorAll(`#editorHost [data-h="${i}"]`).forEach((x) => x.classList.add('cm-focus-hunk'));
+    ed.showChangeBar(idx);
   }, 120);
 }
 function currentChange() {
-  return S.hunks.find((h) => h.idx === S.focusHunk);
+  return S.units.find((u) => u.key === S.focusUnit);
 }
 async function resolveCurrent(accept) {
-  const h = currentChange();
-  if (!h) return S.hunks.length && focusChange(S.hunks[0]); // first press: show which change is next
-  await resolveHunk(h.idx, accept);
+  const u = currentChange();
+  if (!u) return S.units.length && focusChange(S.units[0]); // first press: show which change is next
+  await resolveHunk(u.idxs[0], accept);
 }
+// The places of one logical change, one after the other.
+$('#changePlaces').onclick = () => {
+  const u = currentChange();
+  if (u && u.places.length > 1) focusChange(u, (S.unitPlace + 1) % u.places.length);
+};
 $('#acceptOne').onclick = () => resolveCurrent(true);
 $('#rejectOne').onclick = () => resolveCurrent(false);
 $('#acceptAll').onclick = () => resolveHunk(-1, true);
 $('#rejectAll').onclick = () => resolveHunk(-1, false);
 function moveFocus(dir) {
-  if (!S.hunks.length) return;
-  let pos = S.hunks.findIndex((h) => h.idx === S.focusHunk);
-  pos = pos < 0 ? (dir > 0 ? 0 : S.hunks.length - 1) : (pos + dir + S.hunks.length) % S.hunks.length;
-  focusChange(S.hunks[pos]);
+  if (!S.units.length) return;
+  let pos = S.units.findIndex((u) => u.key === S.focusUnit);
+  pos = pos < 0 ? (dir > 0 ? 0 : S.units.length - 1) : (pos + dir + S.units.length) % S.units.length;
+  focusChange(S.units[pos]);
 }
 $('#nextChange').onclick = () => moveFocus(1);
 $('#prevChange').onclick = () => moveFocus(-1);
-$('#firstChange').onclick = () => S.hunks.length && focusChange(S.hunks[0]);
+$('#firstChange').onclick = () => S.units.length && focusChange(S.units[0]);
 // The number of Claude's changes, and "3 / 12" between the arrows for the highlighted one.
 function renderChangePos() {
-  const n = S.hunks.length, k = S.hunks.findIndex((h) => h.idx === S.focusHunk);
+  const n = S.units.length, k = S.units.findIndex((u) => u.key === S.focusUnit), u = S.units[k];
   $('#changeCount').textContent = n;
   $('#changePos').textContent = n && k >= 0 ? `${k + 1} / ${n}` : '';
+  $('#changeLabel').textContent = u && u.label ? u.label : '';
+  $('#changeLabel').title = u && u.label ? u.label : '';
+  const pl = $('#changePlaces');
+  pl.hidden = !u || u.places.length < 2;
+  if (u) pl.textContent = `📍 place ${S.unitPlace + 1} of ${u.places.length} ›`;
 }
 
 // ---------------- comments on selected text ----------------
@@ -1483,7 +1521,7 @@ $('#autoAccept').onchange = async () => {
   const on = $('#autoAccept').checked;
   try { localStorage.setItem(autoAcceptKey(), on ? '1' : '0'); } catch {}
   if (on && S.reviewing) {
-    const n = S.hunks.length;
+    const n = S.units.length;
     if (!confirm(`Auto-accept is on for ${S.project}. Accept the ${n} change${n > 1 ? 's' : ''} Claude made that you haven't reviewed yet?`)) return;
     S.autoAccepting = true;
     try { await resolveHunk(-1, true); } finally { S.autoAccepting = false; }

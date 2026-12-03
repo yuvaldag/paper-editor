@@ -130,6 +130,8 @@ function renameFile(p, from, to) {
     if (meta[from]) { meta[to] = meta[from]; delete meta[from]; atomicWrite(baselineMetaFile(p), JSON.stringify(meta, null, 2)); }
   }
   for (const r of listRequests(p)) if (r.file === from) { r.file = to; saveRequest(p, r); }
+  const g = readGroups(p, from);
+  if (g.length) { saveGroups(p, to, g); saveGroups(p, from, []); }
 }
 function readDoc(p, f) {
   const current = readText(filePath(p, f));
@@ -146,6 +148,51 @@ function writeDoc(p, f, base, current) {
   atomicWrite(filePath(p, f), current);
   atomicWrite(basePath(p, f), base);
 }
+// ---------- logical change groups (see MDDiff.matchGroups in public/diff.js) ----------
+// .collab/groups.json: { <file>: [{ id, label, request, at, hunks: [sig] }] }
+require('./public/diff.js');
+const MDDiff = globalThis.MDDiff;
+const groupsFile = (p) => path.join(collabDir(p), 'groups.json');
+function readGroups(p, f) {
+  return readJSON(groupsFile(p), {})[f] || [];
+}
+function saveGroups(p, f, list) {
+  const all = readJSON(groupsFile(p), {});
+  if (list.length) all[f] = list;
+  else delete all[f];
+  atomicWrite(groupsFile(p), JSON.stringify(all, null, 1));
+}
+// lines: "12-30,85" (lines of the current file) -> [[12, 30], [85, 85]]
+function parseLines(spec) {
+  return String(spec).split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+    const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(x);
+    if (!m) throw httpErr(400, `Bad line range "${x}" (use e.g. 12-30,85)`);
+    return [+m[1], +(m[2] || m[1])];
+  });
+}
+// Put Claude's pending changes into one labelled group. With `lines`, the changes touching those lines of the
+// current file (taken out of any group they were in); without, every change not yet in a group.
+// Returns the number of changes grouped. Also drops groups whose changes were all accepted or rejected.
+function groupChanges(p, f, { label, lines = null, request = null }) {
+  const d = readDoc(p, f);
+  const segments = MDDiff.buildSegments(d.base, d.current);
+  const sigs = MDDiff.hunkSigs(segments);
+  let groups = readGroups(p, f);
+  const owner = MDDiff.matchGroups(segments, groups);
+  // keep only the signatures that still match a pending change
+  groups = groups.map((g) => ({ ...g, hunks: sigs.filter((h) => owner.get(h.idx) === g.id).map(strip) })).filter((g) => g.hunks.length);
+  const ranges = lines ? parseLines(lines) : null;
+  const pick = sigs.filter((h) => (ranges ? ranges.some(([a, b]) => h.line <= b && h.endLine >= a) : !owner.has(h.idx)));
+  if (pick.length) {
+    const taken = new Set(pick.map((h) => h.idx));
+    groups = groups.map((g) => ({ ...g, hunks: sigs.filter((h) => owner.get(h.idx) === g.id && !taken.has(h.idx)).map(strip) })).filter((g) => g.hunks.length);
+    groups.push({ id: newId(), label: String(label || 'Change').slice(0, 200), request, at: Date.now(), hunks: pick.map(strip) });
+  }
+  saveGroups(p, f, groups);
+  return pick.length;
+}
+function strip(h) { return { del: h.del, ins: h.ins, pre: h.pre, post: h.post }; }
+
 // ---------- baseline: a fixed reference version that every change is compared against ----------
 function readBaseline(p, f) {
   const text = readText(baselinePath(p, f));
@@ -588,5 +635,6 @@ module.exports = {
   listProjects, listFiles, createProject, createFile, renameFile, readDoc, writeDoc, saveConflict,
   baselinePath, readBaseline, setBaseline, clearBaseline,
   listRequests, getRequest, saveRequest, deleteRequest,
+  readGroups, groupChanges,
   pidAlive, watchStatus,
 };

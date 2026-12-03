@@ -6,6 +6,9 @@
 //   node app/cli.js watch <project>           block silently until the app sends requests, then print them and exit
 //   node app/cli.js done <project> <id> [--answer] [note]  mark a request handled (note is shown to the user;
 //                                             --answer: it was a question, and the note is the answer)
+//   node app/cli.js group <project> <file> "label" [--lines 12-30,85]
+//                                             make Claude's pending changes on those lines (default: all not yet
+//                                             grouped) one logical change that the user accepts / rejects as a unit
 //   node app/cli.js message <project> "<text>" [--file f.md] [--quote "exact text"]
 //                                             send the user a message (optionally pinned to a passage)
 //   node app/cli.js create <project> --git <url>  create a project by cloning a git repository
@@ -127,11 +130,18 @@ them with the results command shown above (exact short quotes, in reading order)
    {>>text<<} are the user's instructions. Keep {++ ++}/{-- --} marks intact (don't accept, reject or
    rewrite them) unless asked to; edit around them.
    After editing a .tex file, check it still compiles:  ${CLI} compile ${q(p)} <file.tex>  (fix errors you caused).
-2. Mark each request handled with a short note that is shown to the user under the comment:
+2. Group your edits into logical changes. The user accepts or rejects each logical change as one unit, so one
+   change that touches several places (renaming a symbol, a definition and its uses, a moved paragraph) must
+   be one group, and unrelated edits must be separate groups. After making one logical change, run
+     ${CLI} group ${q(p)} <file> "short label of the change" --lines 120-125,300-302
+   with the line ranges (in the file as it is now) that this change touched. Without --lines it takes all your
+   changes that are not in a group yet, so the simplest way is: edit one logical change, group it, edit the next,
+   group it, and so on. Whatever is still ungrouped when you run done becomes one change named after the request.
+3. Mark each request handled with a short note that is shown to the user under the comment:
    ${CLI} done ${q(p)} <id> "what you changed"
    To tell the user something unprompted (a question, a heads-up, a suggestion), send a message:
    ${CLI} message ${q(p)} "text" [--file f.md] [--quote "exact text in the file"]
-3. Relaunch the watcher with run_in_background (do not poll or sleep):
+4. Relaunch the watcher with run_in_background (do not poll or sleep):
    ${CLI} watch ${q(p)}`);
 }
 
@@ -261,6 +271,14 @@ async function main() {
         r.status = 'done';
         r.reply = note.join(' ').trim();
         if (isAnswer) r.answer = true;
+        // Changes not yet put in a group become one logical change, named after this request.
+        if (!isAnswer) {
+          const label = r.reply || r.text || r.type;
+          for (const f of L.listFiles(p)) {
+            const n = L.groupChanges(p, f, { label, request: id });
+            if (n) console.log(`Grouped ${n} remaining change${n > 1 ? 's' : ''} in ${f} as one change: ${q(label.slice(0, 80))}`);
+          }
+        }
         r.doneAt = Date.now();
         L.saveRequest(p, r);
         console.log(`Marked ${id} done.`);
@@ -268,6 +286,20 @@ async function main() {
       const left = L.listRequests(p).filter((x) => x.status === 'in_progress');
       if (left.length) console.log(`Still in progress: ${left.map((x) => x.id).join(', ')}`);
       else console.log(`All done. Relaunch the watcher with run_in_background: ${CLI} watch ${q(p)}`);
+      break;
+    }
+    case 'group': {
+      // group <project> <file> "label" [--lines 12-30,85]
+      const opts = {}, pos = [];
+      for (let i = 0; i < args.length; i++) {
+        if (args[i] === '--lines') opts.lines = args[++i];
+        else pos.push(args[i]);
+      }
+      const [p, f, label] = pos;
+      if (!p || !f || !label) die('Usage: group <project> <file> "label" [--lines 12-30,85]');
+      L.requireProject(p);
+      const n = L.groupChanges(p, L.checkFile(f), { label, lines: opts.lines || null });
+      console.log(n ? `Grouped ${n} change${n > 1 ? 's' : ''} as ${q(label)}.` : `No pending changes ${opts.lines ? `on lines ${opts.lines}` : 'outside groups'} in ${f}.`);
       break;
     }
     case 'message': {
@@ -385,6 +417,7 @@ async function main() {
   ${CLI} create <project>
   ${CLI} watch <project>          (run in background; exits when there is work)
   ${CLI} done <project> <id> [note]
+  ${CLI} group <project> <file> "label" [--lines 12-30,85]
   ${CLI} requests <project>
   ${CLI} list
   ${CLI} serve`);

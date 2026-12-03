@@ -112,11 +112,13 @@
 
   // Apply a decision on hunk `idx` (or all hunks if idx === -1).
   // accept -> new base; reject -> new current.
+  // `idx` may also be an array of hunk indices (one logical change made of several places).
   function resolve(segments, idx, accept) {
     let out = '';
+    const pick = Array.isArray(idx) ? new Set(idx) : null;
     segments.forEach((s, j) => {
       if (s.eq != null) out += s.eq;
-      else if (j === idx || idx === -1) out += accept ? s.ins : s.del;
+      else if (idx === -1 || (pick ? pick.has(j) : j === idx)) out += accept ? s.ins : s.del;
       else out += accept ? s.del : s.ins;
     });
     return out;
@@ -204,5 +206,46 @@
     return out;
   }
 
-  global.MDDiff = { buildSegments, resolve, myers, merge3, baselineChanges };
+  // ---------- logical change groups ----------
+  // Claude can say which of its edits belong together (one logical change spread over several places).
+  // A group stores a signature of each of its hunks: the removed / inserted text and a little context, so the
+  // hunks are found again after other edits move them. sigs: [{ idx, del, ins, pre, post, from, to, line, endLine }]
+  // (from/to and line/endLine: the inserted range in the current text, 1-based lines).
+  const CTX = 40;
+  function hunkSigs(segments) {
+    const out = [];
+    let pos = 0, line = 1, cur = '';
+    segments.forEach((s) => { cur += s.eq != null ? s.eq : s.ins; });
+    segments.forEach((s, i) => {
+      if (s.eq != null) { pos += s.eq.length; return; }
+      const from = pos, to = pos + s.ins.length;
+      const lineAt = (p) => cur.slice(0, p).split('\n').length;
+      out.push({ idx: i, del: s.del, ins: s.ins, pre: cur.slice(Math.max(0, from - CTX), from), post: cur.slice(to, to + CTX), from, to, line: lineAt(from), endLine: lineAt(Math.max(from, to - 1)) });
+      pos = to;
+    });
+    return out;
+  }
+  const common = (a, b, fromEnd) => {
+    let k = 0;
+    while (k < a.length && k < b.length && (fromEnd ? a[a.length - 1 - k] === b[b.length - 1 - k] : a[k] === b[k])) k++;
+    return k;
+  };
+  // groups: [{ id, label, hunks: [sig] }] -> Map hunk idx -> group id (each hunk in at most one group).
+  function matchGroups(segments, groups) {
+    const sigs = hunkSigs(segments), out = new Map();
+    for (const g of groups || []) {
+      for (const h of g.hunks || []) {
+        let best = null, score = -1;
+        for (const c of sigs) {
+          if (out.has(c.idx) || c.del !== h.del || c.ins !== h.ins) continue;
+          const sc = common(c.pre, h.pre || '', true) + common(c.post, h.post || '', false);
+          if (sc > score) { best = c; score = sc; }
+        }
+        if (best) out.set(best.idx, g.id);
+      }
+    }
+    return out;
+  }
+
+  global.MDDiff = { buildSegments, resolve, myers, merge3, baselineChanges, hunkSigs, matchGroups };
 })(typeof window !== 'undefined' ? window : globalThis);
