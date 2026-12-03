@@ -4,7 +4,8 @@
 //
 //   node app/cli.js create <project>          create a project (and start the web server if needed)
 //   node app/cli.js watch <project>           block silently until the app sends requests, then print them and exit
-//   node app/cli.js done <project> <id> [note]  mark a request handled (note is shown to the user)
+//   node app/cli.js done <project> <id> [--answer] [note]  mark a request handled (note is shown to the user;
+//                                             --answer: it was a question, and the note is the answer)
 //   node app/cli.js message <project> "<text>" [--file f.md] [--quote "exact text"]
 //                                             send the user a message (optionally pinned to a passage)
 //   node app/cli.js create <project> --git <url>  create a project by cloning a git repository
@@ -120,7 +121,8 @@ them with the results command shown above (exact short quotes, in reading order)
 1. Edit the .md / .tex file(s) in the project folder directly (read them first). Make focused edits; for a comment,
    change the selected text / its surroundings as the comment asks. Never edit anything inside .collab/.
    The user sees your edits as tracked changes (insertions/deletions) and accepts or rejects them in the app.
-   If a comment is only a question, answer it in the done-note instead of editing.
+   If a comment or request is only a question, don't edit: answer it in the done-note and add --answer
+   (the app then shows it as a question with its answer):  ${CLI} done ${q(p)} <id> --answer "the answer"
    Markup in the files: {++text++} / {--text--} are the USER's own suggested insertions / deletions and
    {>>text<<} are the user's instructions. Keep {++ ++}/{-- --} marks intact (don't accept, reject or
    rewrite them) unless asked to; edit around them.
@@ -248,14 +250,17 @@ async function main() {
       break;
     }
     case 'done': {
-      const [p, id, ...note] = args;
-      if (!p || !id) die('Usage: done <project> <id> [note]');
+      const [p, id, ...noteArgs] = args;
+      if (!p || !id) die('Usage: done <project> <id> [--answer] [note]');
+      const isAnswer = noteArgs.includes('--answer');
+      const note = noteArgs.filter((x) => x !== '--answer');
       L.requireProject(p);
       const r = L.getRequest(p, id);
       if (!r) console.log(`Request ${id} not found (the user may have deleted it). Nothing to do.`);
       else {
         r.status = 'done';
         r.reply = note.join(' ').trim();
+        if (isAnswer) r.answer = true;
         r.doneAt = Date.now();
         L.saveRequest(p, r);
         console.log(`Marked ${id} done.`);

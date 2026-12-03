@@ -715,13 +715,15 @@ function cardHTML(r, text) {
             r.status === 'unread' ? `<button class="ghost" data-read="${r.id}">✓ Got it</button>` : ''
           }</div>`}
     </div>`;
-  return `<div class="req ${r.status}" data-id="${r.id}">
-    <div class="head"><span class="pill ${r.status}">${STATUS[r.status] || r.status}</span>
-      ${r.type === 'comment' ? 'Comment' : r.replyTo ? 'Your reply' : 'Request'} · ${ago(r.created)}${r.file ? '' : ' · whole project'}
+  // A question (Claude answered without editing, or the text asks something) looks different from a change request.
+  const question = r.answer === true || /\?\s*$/.test(r.text || '');
+  return `<div class="req ${r.status}${question ? ' question' : ''}" data-id="${r.id}">
+    <div class="head">${question ? '<span class="pill question">❓ Question</span>' : ''}<span class="pill ${r.status}">${STATUS[r.status] || r.status}</span>
+      ${question ? '' : r.type === 'comment' ? 'Comment' : r.replyTo ? 'Your reply' : 'Request'}${question ? '' : ' · '}${ago(r.created)}${r.file ? '' : ' · whole project'}
       <button class="x" data-del="${r.id}" title="Delete">✕</button></div>
     ${quote}
     <div class="t">${esc(r.text)}</div>
-    ${r.reply ? `<div class="reply"><b>Claude:</b> ${esc(r.reply)}</div>` : ''}
+    ${r.reply ? `<div class="reply"><b>${question ? 'Answer' : 'Claude'}:</b> ${esc(r.reply)}</div>` : ''}
   </div>`;
 }
 

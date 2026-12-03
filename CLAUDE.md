@@ -27,7 +27,8 @@ When it exits you are woken with its output, which lists each request (id, file,
 text with context, comment) and the steps:
 1. Read the file, then edit the `.md` / `.tex` file(s) directly with the Edit tool. Keep LaTeX files compilable. Keep edits focused
    on what was asked. The app shows your edits to the user as tracked changes to accept/reject.
-   Question-only comments: answer in the done-note, no edit needed.
+   Questions (a comment or request that asks something rather than asking for a change): answer in the
+   done-note with `--answer`, and don't edit: `node app/cli.js done "X" <id> --answer "the answer"`.
    After editing a `.tex` file run `node app/cli.js compile "X" file.tex` and fix any errors you introduced.
 2. `node app/cli.js done "X" <id> "short note of what you changed"` for each request.
 3. Relaunch `node app/cli.js watch "X"` in the background. Always do this, so the project stays watched.
