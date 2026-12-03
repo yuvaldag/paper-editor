@@ -12,8 +12,9 @@
 //   node app/cli.js conflict <project> <file>  show base / local / remote versions of a conflicted file
 //   node app/cli.js baseline <project> <file> [--current | --git <rev> | --from <path> | --clear] [--label "name"] [--all]
 //                                             show or set the baseline version that changes are displayed against
-//   node app/cli.js compile <project> <file.tex> [--baseline]  compile LaTeX to projects/<project>/build/<file>.pdf
-//                                             (--baseline: the baseline versions, to build/baseline/<file>.pdf)
+//   node app/cli.js compile <project> <file.tex> [--baseline | --diff]  compile LaTeX to projects/<project>/build/<file>.pdf
+//                                             (--baseline: the baseline versions -> build/baseline/; --diff: the current
+//                                             text with the changes since the baseline marked, via latexdiff -> build/diff/)
 //   node app/cli.js requests <project>        list open requests
 //   node app/cli.js list                      list projects and their watch status
 //   node app/cli.js serve                     start the web server in the background if it isn't running
@@ -291,11 +292,11 @@ async function main() {
       break;
     }
     case 'compile': {
-      const asBaseline = args.includes('--baseline');
-      const [p, f] = args.filter((a) => a !== '--baseline');
-      if (!p || !f) die('Usage: compile <project> <file.tex> [--baseline]');
+      const variant = args.includes('--diff') ? 'diff' : args.includes('--baseline') ? 'baseline' : 'clean';
+      const [p, f] = args.filter((a) => !a.startsWith('--'));
+      if (!p || !f) die('Usage: compile <project> <file.tex> [--baseline | --diff]');
       L.requireProject(p);
-      const r = await L.compileTex(p, f, { baseline: asBaseline });
+      const r = await L.compileTex(p, f, { variant });
       if (r.root && r.root !== f) console.log(`${f} is part of ${r.root} — compiling ${r.root}.`);
       if (r.ok) console.log(`Compiled OK with ${r.compiler} in ${(r.ms / 1000).toFixed(1)}s -> ${r.pdfPath}`);
       else console.log(`Compilation FAILED${r.compiler ? ` (${r.compiler})` : ''}.`);

@@ -13,6 +13,7 @@ const S = {
   sel: null, hotReq: null, lastReqJSON: '', replyTo: null,
   editMode: localStorage.getItem('mds-editmode') || 'edit', sentKey: '',
   showBaseline: localStorage.getItem('mds-baseline') !== '0', blFocus: -1,
+  pdfVariant: 'clean', // 'clean' (default) or 'diff': the PDF with the changes since the baseline marked
   viewBaseline: false, // showing the baseline text itself (read-only) instead of the current text
   pdfOpen: localStorage.getItem('mds-pdf') === '1', compiling: false, compileAgain: false, compileT: null, lastCompile: null,
 };
@@ -149,6 +150,7 @@ async function refreshState() {
   renderGit();
   renderMerge();
   renderFiles();
+  renderPdfHead();
   renderWatch();
   renderRequests();
   if (S.doc) { renderHighlights(); renderMarks(); }
@@ -250,6 +252,7 @@ ed.onScroll(() => { if (!olRaf) olRaf = requestAnimationFrame(() => { olRaf = 0;
 // green / red, to accept or reject). Both are drawn on the same text.
 function renderBaseline() {
   const bl = S.doc && S.doc.baseline;
+  renderPdfHead();
   const btn = $('#baselineBtn');
   btn.hidden = !S.doc;
   btn.classList.toggle('on', !!bl && S.showBaseline);
@@ -987,7 +990,32 @@ function renderTexControls() {
   $('#pdfPane').hidden = !(tex && S.pdfOpen);
   $('#workspace').classList.toggle('with-pdf', tex && S.pdfOpen);
   if (!tex) $('#texErrors').hidden = true;
+  renderPdfHead();
 }
+// The PDF with changes needs a baseline somewhere in the project (included files use their own baselines).
+const projectHasBaseline = () => S.files.some((f) => f.name.endsWith('.tex') && f.baselineHash);
+const pdfVariant = () => (S.pdfVariant === 'diff' && projectHasBaseline() ? 'diff' : 'clean');
+function renderPdfHead() {
+  const has = projectHasBaseline();
+  const v = pdfVariant();
+  document.querySelectorAll('#pdfVariant button').forEach((b) => b.classList.toggle('on', b.dataset.pv === v));
+  const diffBtn = $('#pdfVariant [data-pv=diff]');
+  diffBtn.disabled = !has;
+  diffBtn.title = has
+    ? 'The paper with every change since the baseline marked: additions in blue, deletions struck through in red (uses latexdiff)'
+    : 'Set a baseline first (⇆ next to + under Files) to get a PDF with the changes';
+  $('#pdfVariant').hidden = S.viewBaseline;
+  $('#pdfWhat').textContent = S.viewBaseline ? 'Baseline PDF (read-only view)' : v === 'diff' ? 'Changes since the baseline' : '';
+}
+$('#pdfVariant').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled || b.dataset.pv === S.pdfVariant) return;
+  S.pdfVariant = b.dataset.pv;
+  S.lastCompile = null;
+  renderPdfHead();
+  if (!S.pdfOpen) { S.pdfOpen = true; localStorage.setItem('mds-pdf', '1'); renderTexControls(); }
+  compile();
+});
 $('#pdfToggle').onclick = () => {
   S.pdfOpen = !S.pdfOpen;
   localStorage.setItem('mds-pdf', S.pdfOpen ? '1' : '0');
@@ -1010,14 +1038,15 @@ async function compile() {
   $('#compileState').className = 'busy';
   try {
     const asBaseline = S.viewBaseline;
-    const r = await api('POST', `${F()}/compile${asBaseline ? '?baseline=1' : ''}`);
-    if (S.file !== file || asBaseline !== S.viewBaseline) return;
+    const variant = asBaseline ? 'baseline' : pdfVariant();
+    const r = await api('POST', `${F()}/compile?variant=${variant}`);
+    if (S.file !== file || variant !== (S.viewBaseline ? 'baseline' : pdfVariant())) return;
     S.lastCompile = r;
     const nErr = r.errors.filter((e) => e.kind === 'error').length;
     const nWarn = r.errors.length - nErr;
     $('#compileState').className = r.ok ? 'ok' : 'bad';
     $('#compileState').textContent = r.ok
-      ? `${r.root && r.root !== file ? `${esc(r.root)} · ` : ''}${asBaseline ? `${esc(S.doc.baseline.label)} · ` : ''}PDF ready · ${(r.ms / 1000).toFixed(1)}s${nWarn ? ` · ${nWarn} warning${nWarn > 1 ? 's' : ''}` : ''}${S.reviewing && !asBaseline ? ' · includes unreviewed changes' : ''}`
+      ? `${r.root && r.root !== file ? `${esc(r.root)} · ` : ''}${asBaseline ? `${esc(S.doc.baseline.label)} · ` : variant === 'diff' ? 'With changes · ' : ''}PDF ready · ${(r.ms / 1000).toFixed(1)}s${nWarn ? ` · ${nWarn} warning${nWarn > 1 ? 's' : ''}` : ''}${S.reviewing && !asBaseline ? ' · includes unreviewed changes' : ''}`
       : `${r.root && r.root !== file ? `${esc(r.root)} · ` : ''}${nErr || 1} error${nErr > 1 ? 's' : ''}${r.stale ? ' · showing last good PDF' : ''}`;
     $('#compileState').title = r.root && r.root !== file ? `${file} is part of ${r.root}, so ${r.root} was compiled` : '';
     renderTexErrors(r);

@@ -294,34 +294,65 @@ function resolveTexRoot(p, f) {
   return { root: f, reason: 'self' };
 }
 
-// opts.baseline: compile the baseline versions instead (files without a baseline use their current text);
-// the PDF goes to build/baseline/ so it never replaces the PDF of the current text.
-function compileTex(p, f, { baseline = false } = {}) {
+function findLatexdiff() {
+  const dirs = [...(process.env.PATH || '').split(':'), ...EXTRA_PATH].filter(Boolean);
+  for (const d of dirs) if (fs.existsSync(path.join(d, 'latexdiff'))) return path.join(d, 'latexdiff');
+  return null;
+}
+const run = (bin, args, opts) =>
+  new Promise((resolve) => execFile(bin, args, opts, (err, stdout, stderr) => resolve({ err, stdout: stdout || '', stderr: stderr || '' })));
+const cleanMarkup = (t) => t.replace(/\{\+\+([\s\S]*?)\+\+\}|\{--([\s\S]*?)--\}|\{>>([\s\S]*?)<<\}/g, (_, ins) => ins ?? '');
+
+// opts.variant:
+//   'clean'    (default) the current text
+//   'baseline' the baseline versions (files without a baseline use their current text) -> build/baseline/
+//   'diff'     the current text with every change since the baseline marked (latexdiff) -> build/diff/
+// (opts.baseline: true is the same as variant 'baseline'.) The variants never overwrite each other's PDF.
+function compileTex(p, f, { variant, baseline = false } = {}) {
+  variant = variant || (baseline ? 'baseline' : 'clean');
+  if (!['clean', 'baseline', 'diff'].includes(variant)) throw httpErr(400, 'Unknown PDF variant');
   checkFile(f);
   if (!f.endsWith('.tex')) return Promise.resolve({ ok: false, errors: [{ kind: 'error', message: 'Only .tex files can be compiled' }] });
   const requested = f;
   const { root, reason } = resolveTexRoot(p, f);
   f = root;
-  const key = p + '/' + f + (baseline ? '#baseline' : '');
+  const key = `${p}/${f}#${variant}`;
   if (compiling.has(key)) return compiling.get(key);
-  const job = new Promise((resolve) => {
+  const sub = variant === 'clean' ? [] : [variant];
+  const fail = (message, extra = {}) => ({ ok: false, compiler: null, root: f, requested, rootReason: reason, variant, errors: [{ kind: 'error', line: null, message }], ...extra });
+  const job = (async () => {
     const c = findCompiler();
-    if (!c)
-      return resolve({ ok: false, compiler: null, errors: [{ kind: 'error', message: 'No LaTeX compiler found. Install one, e.g.: brew install tectonic' }] });
+    if (!c) return fail('No LaTeX compiler found. Install one, e.g.: brew install tectonic');
     const dir = projDir(p);
-    const out = path.join(dir, 'build', ...(baseline ? ['baseline'] : []));
+    const out = path.join(dir, 'build', ...sub);
     fs.mkdirSync(out, { recursive: true });
-    // Suggestions {++ ++}/{-- --} and instructions {>> <<} are not LaTeX: compile a cleaned copy
-    // (suggestions applied, instructions removed) when any .tex file contains them.
-    let cwd = dir;
     const texs = listFiles(p).filter((x) => x.endsWith('.tex'));
-    const source = (x) => (baseline ? readText(baselinePath(p, x)) : null) ?? readText(filePath(p, x)) ?? '';
-    if (baseline || texs.some((x) => /\{\+\+|\{--|\{>>/.test(readText(filePath(p, x)) || ''))) {
+    const current = (x) => readText(filePath(p, x)) ?? '';
+    const old = (x) => readText(baselinePath(p, x)) ?? current(x);
+    // Suggestions {++ ++}/{-- --} and instructions {>> <<} are not LaTeX: compile a cleaned copy
+    // (suggestions applied, instructions removed) when any .tex file contains them, or for the other variants.
+    let cwd = dir;
+    if (variant !== 'clean' || texs.some((x) => /\{\+\+|\{--|\{>>/.test(current(x)))) {
       cwd = path.join(out, '.src');
       fs.rmSync(cwd, { recursive: true, force: true });
       fs.mkdirSync(cwd, { recursive: true });
-      for (const x of texs)
-        fs.writeFileSync(path.join(cwd, x), source(x).replace(/\{\+\+([\s\S]*?)\+\+\}|\{--([\s\S]*?)--\}|\{>>([\s\S]*?)<<\}/g, (_, ins) => ins ?? ''));
+      for (const x of texs) fs.writeFileSync(path.join(cwd, x), cleanMarkup(variant === 'baseline' ? old(x) : current(x)));
+    }
+    if (variant === 'diff') {
+      if (!texs.some((x) => fs.existsSync(baselinePath(p, x))))
+        return fail('This project has no baseline yet. Set one with ⇆ (next to + under Files) to get a PDF with the changes.');
+      const ld = findLatexdiff();
+      if (!ld) return fail('The PDF with changes needs latexdiff. It comes with MacTeX / TeX Live; with Homebrew: brew install latexdiff');
+      // old and new trees side by side; latexdiff --flatten follows \input / \include within each tree
+      const oldDir = path.join(out, '.old'), newDir = path.join(out, '.new');
+      for (const [d, get] of [[oldDir, old], [newDir, current]]) {
+        fs.rmSync(d, { recursive: true, force: true });
+        fs.mkdirSync(d, { recursive: true });
+        for (const x of texs) fs.writeFileSync(path.join(d, x), cleanMarkup(get(x)));
+      }
+      const r = await run(ld, ['--flatten', '--encoding=utf8', path.join(oldDir, f), path.join(newDir, f)], { cwd: newDir, timeout: 120000, maxBuffer: 50e6 });
+      if (r.err || !r.stdout.trim()) return fail('latexdiff could not compare the two versions (see output)', { output: (r.stderr || String(r.err)).slice(-8000) });
+      fs.writeFileSync(path.join(cwd, f), r.stdout);
     }
     const args =
       c.name === 'tectonic' ? ['-X', 'compile', '--outdir', out, '--keep-logs', ...(cwd !== dir ? ['-Z', `search-path=${dir}`] : []), f]
@@ -332,22 +363,24 @@ function compileTex(p, f, { baseline = false } = {}) {
     const before = fs.existsSync(pdfPath) ? fs.statSync(pdfPath).mtimeMs : 0;
     const started = Date.now();
     const env = { ...process.env, PATH: [...EXTRA_PATH, process.env.PATH].join(':') };
-    if (cwd !== dir) env.TEXINPUTS = `${dir}:${process.env.TEXINPUTS || ''}`;
-    execFile(c.bin, args, { cwd, timeout: 180000, maxBuffer: 20e6, env }, (err, stdout, stderr) => {
-      const output = `${stdout || ''}\n${stderr || ''}`;
-      const errors = parseTexOutput(output);
-      const exists = fs.existsSync(pdfPath);
-      const fresh = exists && fs.statSync(pdfPath).mtimeMs > before;
-      const ok = !err && fresh;
-      if (!ok && !errors.some((e) => e.kind === 'error'))
-        errors.unshift({ kind: 'error', line: null, message: err && err.killed ? 'Compilation timed out' : 'Compilation failed (see output)' });
-      resolve({
-        ok, compiler: c.name, ms: Date.now() - started, pdf: exists ? (baseline ? 'baseline/' : '') + pdfName : null, stale: exists && !fresh,
-        root: f, requested, rootReason: reason, baseline,
-        pdfPath: exists ? path.join('projects', p, 'build', ...(baseline ? ['baseline'] : []), pdfName) : null, errors, output: output.slice(-8000),
-      });
-    });
-  }).finally(() => compiling.delete(key));
+    // the prepared copy (cwd) first, then the project folder for figures and styles
+    if (cwd !== dir) env.TEXINPUTS = `.:${dir}:${process.env.TEXINPUTS || ''}`;
+    const r = await run(c.bin, args, { cwd, timeout: 180000, maxBuffer: 20e6, env });
+    const output = `${r.stdout}\n${r.stderr}`;
+    let errors = parseTexOutput(output);
+    // line numbers of the generated diff source don't match the user's files
+    if (variant === 'diff') errors = errors.map((e) => ({ ...e, file: null, line: null }));
+    const exists = fs.existsSync(pdfPath);
+    const fresh = exists && fs.statSync(pdfPath).mtimeMs > before;
+    const ok = !r.err && fresh;
+    if (!ok && !errors.some((e) => e.kind === 'error'))
+      errors.unshift({ kind: 'error', line: null, message: r.err && r.err.killed ? 'Compilation timed out' : 'Compilation failed (see output)' });
+    return {
+      ok, compiler: c.name, ms: Date.now() - started, pdf: exists ? [...sub, pdfName].join('/') : null, stale: exists && !fresh,
+      root: f, requested, rootReason: reason, variant, baseline: variant === 'baseline',
+      pdfPath: exists ? path.join('projects', p, 'build', ...sub, pdfName) : null, errors, output: output.slice(-8000),
+    };
+  })().finally(() => compiling.delete(key));
   compiling.set(key, job);
   return job;
 }

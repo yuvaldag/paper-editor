@@ -86,7 +86,7 @@
       <button id="blHide" class="ghost bl-cmp" title="Hide the comparison (⇆ Baseline in the toolbar shows it again)">Hide</button>
     </div>
     <div id="texErrors" hidden></div>
-    <div id="workspace"><div id="editorHost"></div><div id="pdfPane" hidden><iframe id="pdfFrame" title="Compiled PDF"></iframe><div id="pdfEmpty">Compile to see the PDF.</div></div></div>
+    <div id="workspace"><div id="editorHost"></div><div id="pdfPane" hidden><div id="pdfHead"><span class="seg" id="pdfVariant" title="Which PDF to build"><button data-pv="clean" class="on" title="The paper as it is now">Clean</button><button data-pv="diff" title="The paper with every change since the baseline marked: additions in blue, deletions struck through in red (uses latexdiff)">With changes</button></span><span id="pdfWhat"></span></div><iframe id="pdfFrame" title="Compiled PDF"></iframe><div id="pdfEmpty">Compile to see the PDF.</div></div></div>
     <div id="empty" hidden>
       <h2>No project selected</h2>
       <p>Create a project with the <b>+</b> next to “Projects”, or ask a Claude chat in this folder to

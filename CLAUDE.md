@@ -99,5 +99,6 @@ then start watching it as above (and write initial content into `projects/X/main
 - `node app/cli.js requests "X"` — open requests of a project
 - `node app/cli.js serve` — start the web server in the background
 - `node app/cli.js compile "X" file.tex` — build `projects/X/build/file.pdf` (uses tectonic / latexmk / pdflatex)
-  (`--baseline` builds the baseline version instead, to `projects/X/build/baseline/file.pdf`)
+  (`--baseline` builds the baseline version instead, to `projects/X/build/baseline/file.pdf`; `--diff` builds a PDF
+  with the changes since the baseline marked, to `projects/X/build/diff/file.pdf`)
 - New documents: create `projects/X/<name>.md` or `<name>.tex`; it appears in the app automatically.
