@@ -147,6 +147,7 @@ async function refreshState() {
   S.files = st.files;
   S.watch = st.watch;
   S.requests = st.requests;
+  checkSmartResults();
   if (st.git) S.git = st.git;
   renderEmpty();
   renderGit();
@@ -673,6 +674,18 @@ function renderRequests() {
   }
 }
 function cardHTML(r, text) {
+  if (r.type === 'search') {
+    const res = r.results || [];
+    return `<div class="req ${r.status}" data-id="${r.id}">
+      <div class="head"><span class="pill">✨ Search</span> ${ago(r.created)}
+        <button class="x" data-del="${r.id}" title="Delete">✕</button></div>
+      <div class="t">${esc(r.prompt || r.text)}</div>
+      ${r.status === 'done'
+        ? `<div class="reply"><b>Claude:</b> ${esc(r.reply || '')}</div>${res.length ? `<div class="sres">${res.map((x, k) =>
+            `<button data-sres="${r.id}" data-k="${k}" title="${esc(x.why || '')}"><span class="ln">${x.line ? 'line ' + x.line : '?'}</span>${esc(x.why || x.quote)}</button>`).join('')}</div>` : ''}`
+        : '<div class="reply">Searching…</div>'}
+    </div>`;
+  }
   const detached = r.quote && !isClosed(r) && !anchor(r, text);
   const quote = r.quote
     ? `<div class="q${detached ? ' detached' : ''}" data-jump="${r.id}" title="${detached ? 'Text no longer found' : 'Show in editor'}">${esc(r.quote)}</div>`
@@ -1346,6 +1359,94 @@ async function sendComment() {
   }
 }
 
+// ---------------- smart search: describe what to find, Claude finds the places ----------------
+// The prompt goes to the watching chat as a 'search' request; it answers with a list of quotes from the file
+// (cli.js results). The bar then steps through them: each is selected in the editor and shown in the PDF.
+S.smart = null; // { id, results: [{quote, why, line}] | null, k }
+function openSmartBar() {
+  $('#smartBar').hidden = false;
+  $('#smartBtn').classList.add('on');
+  $('#smartInput').focus();
+  $('#smartInput').select();
+}
+function closeSmartBar() {
+  $('#smartBar').hidden = true;
+  $('#smartBtn').classList.remove('on');
+}
+function renderSmart() {
+  const sm = S.smart, n = sm && sm.results ? sm.results.length : 0;
+  $('#smartNav').hidden = !n;
+  $('#smartPos').textContent = n ? `${sm.k + 1} / ${n}` : '';
+  $('#smartWhy').textContent = n ? sm.results[sm.k].why || '' : '';
+  const st = $('#smartStatus');
+  st.className = sm && !sm.results ? 'busy' : '';
+  st.textContent = !sm ? '' : !sm.results
+    ? (S.watch.state === 'off' ? 'Waiting — no Claude chat is watching this project.' : 'Claude is searching…')
+    : n ? '' : 'Nothing found.';
+}
+async function runSmartSearch() {
+  const text = $('#smartInput').value.trim();
+  if (!text || !S.project || !S.file) return;
+  await flushSave();
+  try {
+    const r = await api('POST', `${P()}/requests`, { type: 'search', file: S.file, text });
+    S.smart = { id: r.id, results: null, k: 0 };
+    renderSmart();
+    refreshState();
+  } catch (e) { toast(e.message); }
+}
+function checkSmartResults() {
+  const sm = S.smart;
+  if (!sm || sm.results) return renderSmart();
+  const r = S.requests.find((x) => x.id === sm.id);
+  if (!r) { S.smart = null; return renderSmart(); }
+  if (r.status !== 'done') return renderSmart();
+  sm.results = r.results || [];
+  renderSmart();
+  if (sm.results.length && r.file === S.file) goSmart(0);
+}
+// Where a result is in the text now: the occurrence of its quote nearest to the line Claude reported.
+function locateResult(x) {
+  const text = ed.getDoc();
+  let best = null;
+  for (let i = text.indexOf(x.quote); i !== -1; i = text.indexOf(x.quote, i + 1)) {
+    const line = text.slice(0, i).split('\n').length;
+    const d = x.line ? Math.abs(line - x.line) : 0;
+    if (!best || d < best.d) best = { from: i, to: i + x.quote.length, line, d };
+  }
+  return best;
+}
+function goSmart(k) {
+  const sm = S.smart;
+  if (!sm || !sm.results || !sm.results.length) return;
+  sm.k = (k + sm.results.length) % sm.results.length;
+  renderSmart();
+  const x = sm.results[sm.k];
+  const at = locateResult(x);
+  if (!at) return toast('That passage is no longer in the text.');
+  ed.select(at.from, at.to);
+  ed.scrollTo(at.from);
+  if (isTex() && S.pdfOpen && !S.viewBaseline) showLineInPdf(at.line, { quiet: true });
+}
+async function openSmartResults(id, k = 0) {
+  const r = S.requests.find((x) => x.id === id);
+  if (!r) return;
+  if (r.file && r.file !== S.file) await openFile(r.file);
+  S.smart = { id, results: r.results || [], k: 0 };
+  $('#smartInput').value = r.prompt || '';
+  openSmartBar();
+  goSmart(k);
+}
+$('#smartBtn').onclick = () => ($('#smartBar').hidden ? openSmartBar() : closeSmartBar());
+$('#smartGo').onclick = runSmartSearch;
+$('#smartClose').onclick = closeSmartBar;
+$('#smartNext').onclick = () => S.smart && goSmart(S.smart.k + 1);
+$('#smartPrev').onclick = () => S.smart && goSmart(S.smart.k - 1);
+$('#smartInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); runSmartSearch(); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeSmartBar(); }
+});
+
 async function sendAsk() {
   const ta = $('#askText');
   const text = ta.value.trim();
@@ -1384,6 +1485,8 @@ $('#requestList').addEventListener('click', async (e) => {
     return;
   }
   if (t.dataset.cancelreply) { S.replyTo = null; return renderRequests(); }
+  const sr = t.closest('[data-sres]');
+  if (sr) return openSmartResults(sr.dataset.sres, +sr.dataset.k);
   if (t.dataset.sendreply) return sendReply();
   const j = t.closest('[data-jump]');
   if (j && !S.reviewing && !S.viewBaseline) {
@@ -1428,7 +1531,8 @@ function notifyMessages() {
   fresh.forEach((r) => seenMsgs.add(r.id));
   if (msgsPrimed && fresh.length) toast(`💬 Claude: ${fresh[fresh.length - 1].text.slice(0, 140)}`, 7000);
   msgsPrimed = true;
-  document.title = unread.length ? `(${unread.length}) Paper Editor` : 'Paper Editor';
+  const name = S.project ? `Editor: ${S.project}` : 'Paper Editor';
+  document.title = unread.length ? `(${unread.length}) ${name}` : name;
 }
 
 // ---------------- figures: paste or drop images / PDFs into the editor ----------------

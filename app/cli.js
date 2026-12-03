@@ -15,6 +15,8 @@
 //   node app/cli.js compile <project> <file.tex> [--baseline | --diff]  compile LaTeX to projects/<project>/build/<file>.pdf
 //                                             (--baseline: the baseline versions -> build/baseline/; --diff: the current
 //                                             text with the changes since the baseline marked, via latexdiff -> build/diff/)
+//   node app/cli.js results <project> <id> '<json>' | --file f.json
+//                                             answer a smart-search request: [{"quote": "...", "why": "..."}, ...]
 //   node app/cli.js requests <project>        list open requests
 //   node app/cli.js list                      list projects and their watch status
 //   node app/cli.js serve                     start the web server in the background if it isn't running
@@ -59,7 +61,7 @@ async function ensureServer() {
   return `Could not confirm the web server started; run: node "${path.join(__dirname, 'server.js')}"`;
 }
 
-function fmtRequest(r, i) {
+function fmtRequest(r, i, p) {
   const lines = [];
   lines.push(`[${i + 1}] id=${r.id}  type=${r.type}  file=${r.file || '(project-wide)'}`);
   if (r.type === 'merge') {
@@ -73,6 +75,12 @@ function fmtRequest(r, i) {
       lines.push(`    (${k + 1})${x.line ? ` line ${x.line}` : ''}: ${q(x.text)}`);
       if (x.before || x.after) lines.push(`        context: ${q(`…${x.before || ''}⟦HERE⟧${x.after || ''}…`)}`);
     });
+    return lines.join('\n');
+  }
+  if (r.type === 'search') {
+    lines.push(`    SMART SEARCH in ${r.file}: ${q(r.prompt || r.text)}`);
+    lines.push(`    Find the places that match (do NOT edit any file) and report them with:`);
+    lines.push(`    ${CLI} results ${q(p || '<project>')} ${r.id} '[{"quote": "exact short phrase from the file", "why": "one sentence"}, …]'`);
     return lines.join('\n');
   }
   if (r.type === 'comment') {
@@ -90,7 +98,7 @@ function printWork(p, reqs) {
   const dir = L.projDir(p);
   console.log(`Project ${q(p)} has ${reqs.length} new request(s) from the Paper Editor app.`);
   console.log(`Project folder: ${dir}\n`);
-  reqs.forEach((r, i) => console.log(fmtRequest(r, i) + '\n'));
+  reqs.forEach((r, i) => console.log(fmtRequest(r, i, p) + '\n'));
   if (reqs.some((r) => r.type === 'merge'))
     console.log(`GIT MERGE CONFLICT — how to resolve it:
 - For each conflicted file run:  ${CLI} conflict ${q(p)} <file>
@@ -103,6 +111,10 @@ function printWork(p, reqs) {
   if (reqs.some((r) => r.type === 'instructions'))
     console.log(`INSTRUCTIONS — the user typed them into the file as {>>instruction<<} at the spot they refer to.
 Carry out each one, then delete that {>>…<<} note from the file (its removal is applied automatically).
+`);
+  if (reqs.some((r) => r.type === 'search'))
+    console.log(`SMART SEARCH — the user asks where something is. Read the file, find the matching places and report
+them with the results command shown above (exact short quotes, in reading order). Do not edit any file for these.
 `);
   console.log(`How to handle them:
 1. Edit the .md / .tex file(s) in the project folder directly (read them first). Make focused edits; for a comment,
@@ -195,6 +207,44 @@ async function main() {
       if (!L.exists(p)) die(`No project ${q(p)}. Existing: ${L.listProjects().join(', ') || '(none)'}. Create with: ${CLI} create ${q(p)}`);
       await ensureServer();
       watch(p);
+      break;
+    }
+    case 'results': {
+      // Smart search answer: locate each quote in the file, store the list on the request and mark it done.
+      const [p, id, ...restArgs] = args;
+      if (!p || !id) die('Usage: results <project> <id> \'[{"quote": "...", "why": "..."}]\' | --file f.json');
+      L.requireProject(p);
+      const r = L.getRequest(p, id);
+      if (!r) { console.log(`Request ${id} not found (the user may have deleted it). Nothing to do.`); break; }
+      const fi = restArgs.indexOf('--file');
+      const raw = fi >= 0 ? require('fs').readFileSync(path.resolve(restArgs[fi + 1]), 'utf8') : restArgs.join(' ');
+      let list;
+      try { list = JSON.parse(raw); } catch (e) { die(`Not valid JSON: ${e.message}`); }
+      if (!Array.isArray(list)) die('Expected a JSON list of {"quote", "why"}');
+      const text = r.file ? L.readDoc(p, r.file).current : '';
+      const norm = (s) => s.replace(/\s+/g, ' ');
+      const results = [];
+      const missing = [];
+      for (const x of list.slice(0, 30)) {
+        const quote = String((x && x.quote) || '').trim();
+        if (!quote) continue;
+        let at = text.indexOf(quote);
+        if (at < 0) { // tolerate differences in whitespace / line breaks
+          const nt = norm(text), nq = norm(quote), k = nt.indexOf(nq);
+          if (k >= 0) { let c = 0, i = 0; while (i < text.length && c < k) { if (/\s/.test(text[i])) { while (i + 1 < text.length && /\s/.test(text[i + 1])) i++; } i++; c++; } at = i; }
+        }
+        const line = at >= 0 ? text.slice(0, at).split('\n').length : null;
+        if (at < 0) missing.push(quote);
+        results.push({ quote, why: String((x && x.why) || '').trim(), line });
+      }
+      r.status = 'done';
+      r.results = results;
+      r.reply = results.length ? `Found ${results.length} place${results.length > 1 ? 's' : ''}.` : 'Nothing matches.';
+      r.doneAt = Date.now();
+      L.saveRequest(p, r);
+      console.log(`Saved ${results.length} result(s) for ${id}.`);
+      if (missing.length) console.log(`Not found verbatim in ${r.file} (fix the quote and run again if you can):\n${missing.map((m) => '  ' + q(m)).join('\n')}`);
+      console.log(`Relaunch the watcher with run_in_background: ${CLI} watch ${q(p)}`);
       break;
     }
     case 'done': {
@@ -310,7 +360,7 @@ async function main() {
       L.requireProject(p);
       const open = L.listRequests(p).filter((r) => r.type !== 'message' && r.status !== 'done');
       if (!open.length) console.log('No open requests.');
-      open.forEach((r, i) => console.log(`${fmtRequest(r, i)}\n    status: ${r.status}\n`));
+      open.forEach((r, i) => console.log(`${fmtRequest(r, i, p)}\n    status: ${r.status}\n`));
       break;
     }
     case 'list': {

@@ -356,7 +356,7 @@ async function handleApi(req, res, parts, url) {
         const b = await readBody(req);
         const r = {
           id: L.newId(),
-          type: ['comment', 'instructions'].includes(b.type) ? b.type : 'request',
+          type: ['comment', 'instructions', 'search'].includes(b.type) ? b.type : 'request',
           file: b.file ? L.checkFile(b.file) : null,
           text: str(b.text, 20000).trim(),
           status: 'pending',
@@ -380,6 +380,16 @@ async function handleApi(req, res, parts, url) {
           if (!r.items.length) throw L.httpErr(400, 'No instructions');
         }
         if (!r.text) throw L.httpErr(400, 'Empty message');
+        if (r.type === 'search') {
+          // Smart search: the chat finds places, it does not edit. The how-to is part of the text, so that a
+          // watcher started before this feature existed still passes it on to the chat.
+          if (!r.file) throw L.httpErr(400, 'A search needs a file');
+          r.prompt = r.text;
+          r.text = `SMART SEARCH (find, do not edit any file). In ${r.file}, find the places that match: ${JSON.stringify(r.prompt)}\n` +
+            `Report them, in reading order (at most 30), with:\n` +
+            `  node ${JSON.stringify(path.join(__dirname, 'cli.js'))} results ${JSON.stringify(p)} ${r.id} '[{"quote": "exact text copied from the file, a short unique phrase", "why": "one short sentence"}, …]'\n` +
+            `This also marks the request done (an empty list [] means nothing matches). Then relaunch the watcher.`;
+        }
         if (b.replyTo) {
           const m = L.getRequest(p, b.replyTo);
           if (m) {

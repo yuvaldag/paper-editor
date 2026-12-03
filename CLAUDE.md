@@ -76,6 +76,16 @@ against, showing every difference in teal separately from your pending changes (
 baseline, or to restore / reword something relative to it. Set or inspect it with
 `node app/cli.js baseline "X" <file> [--current | --git <rev> | --from <path> | --clear] [--label "name"] [--all]`.
 
+## Smart search
+A `type=search` request means the user is looking for something in a file ("where do we assume r is polylog?").
+Do not edit anything. Read the file, find every place that matches, and answer with the places in reading order:
+```
+node app/cli.js results "X" <id> '[{"quote": "exact short phrase copied from the file", "why": "one sentence"}]'
+```
+Each `quote` must appear verbatim in the file (a short phrase that identifies the spot); `why` says in a few words
+why it matches. At most 30 results; `[]` if nothing matches. This marks the request done; then relaunch the watcher.
+The app lets the user step through the results in the editor and the PDF.
+
 ## Messaging the user
 You may message the user on your own whenever you feel the need: a clarifying question before
 a big edit, a heads-up about an inconsistency you noticed, a suggestion. Use judgment, don't spam.
