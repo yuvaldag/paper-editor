@@ -86,6 +86,8 @@ button.icon { padding: 0 7px; line-height: 18px; font-size: 15px; }
 
 #reviewBar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: #fff7ed; color: #7c2d12; border-bottom: 1px solid #fed7aa; }
 @media (prefers-color-scheme: dark) { #reviewBar { background: #2d2010; color: #fdba74; border-color: #5b3a12; } }
+#changePos { min-width: 3.6em; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+#changePos:empty { min-width: 0; }
 
 #workspace { flex: 1; min-height: 0; position: relative; }
 #editorHost { position: absolute; inset: 0; }

@@ -191,7 +191,7 @@ async function loadFile() {
     pop.hidden = true;
     S.segments = MDDiff.buildSegments(d.base, d.current);
     S.hunks = ed.setReview(S.segments);
-    $('#changeCount').textContent = S.hunks.length;
+    renderChangePos();
   } else {
     S.segments = null;
     S.hunks = [];
@@ -743,7 +743,7 @@ function onReviewEdit(changes) {
   S.dirty = true;
   setTimeout(() => {
     if (base === current) { S.reviewing = false; ed.setReview(null); $('#reviewBar').hidden = true; }
-    else { S.hunks = ed.setReview(S.segments); $('#changeCount').textContent = S.hunks.length; }
+    else { S.hunks = ed.setReview(S.segments); renderChangePos(); }
     renderMarks();
     scheduleBaseline();
   }, 0);
@@ -885,6 +885,7 @@ function goToChangeAfter(pos) {
 }
 function focusChange(h) {
   S.focusHunk = h.idx;
+  renderChangePos();
   ed.scrollTo(h.pos);
   setTimeout(() => {
     document.querySelectorAll('#editorHost .cm-focus-hunk').forEach((x) => x.classList.remove('cm-focus-hunk'));
@@ -912,6 +913,13 @@ function moveFocus(dir) {
 }
 $('#nextChange').onclick = () => moveFocus(1);
 $('#prevChange').onclick = () => moveFocus(-1);
+$('#firstChange').onclick = () => S.hunks.length && focusChange(S.hunks[0]);
+// The number of Claude's changes, and "3 / 12" between the arrows for the highlighted one.
+function renderChangePos() {
+  const n = S.hunks.length, k = S.hunks.findIndex((h) => h.idx === S.focusHunk);
+  $('#changeCount').textContent = n;
+  $('#changePos').textContent = n && k >= 0 ? `${k + 1} / ${n}` : '';
+}
 
 // ---------------- comments on selected text ----------------
 const pop = $('#commentPop'), form = $('#commentForm');

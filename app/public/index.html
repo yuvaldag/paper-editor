@@ -60,7 +60,9 @@
     <div id="reviewBar" hidden>
       <span title="Accept or reject Claude's changes to continue editing">✎ <b id="changeCount">0</b> suggested change(s)</span>
       <div class="spacer"></div>
+      <button id="firstChange" class="ghost" title="Go to the first change">⤒ First</button>
       <button id="prevChange" class="ghost" title="Previous change">↑</button>
+      <span id="changePos" title="Which of Claude's changes is highlighted"></span>
       <button id="nextChange" class="ghost" title="Next change">↓</button>
       <span class="rb-one" title="Accept or reject the highlighted change, then go to the next one">
         <button id="acceptOne" class="rb-ok">✓ Accept</button><button id="rejectOne" class="rb-no">✕ Reject</button>
