@@ -15,6 +15,7 @@ const S = {
   showBaseline: localStorage.getItem('mds-baseline') !== '0', blFocus: -1,
   pdfVariant: 'clean', // 'clean' (default) or 'diff': the PDF with the changes since the baseline marked
   viewBaseline: false, // showing the baseline text itself (read-only) instead of the current text
+  paperDark: localStorage.getItem('mds-paper') !== 'light', // LaTeX page color; dark unless switched
   pdfOpen: localStorage.getItem('mds-pdf') === '1', compiling: false, compileAgain: false, compileT: null, lastCompile: null,
 };
 const isTex = () => !!S.file && S.file.endsWith('.tex');
@@ -997,6 +998,17 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------------- LaTeX: compile to PDF ----------------
+// Page color of the LaTeX view (the paper look): dark by default, light on request; remembered in this browser.
+function renderPaperTheme() {
+  $('#editorHost').classList.toggle('paper-dark', S.paperDark);
+  $('#paperTheme').textContent = S.paperDark ? '☾ Dark page' : '☀ Light page';
+}
+$('#paperTheme').onclick = () => {
+  S.paperDark = !S.paperDark;
+  try { localStorage.setItem('mds-paper', S.paperDark ? 'dark' : 'light'); } catch {}
+  renderPaperTheme();
+};
+renderPaperTheme();
 function renderTexControls() {
   const tex = isTex();
   $('#boxWrap').hidden = tex;

@@ -12,7 +12,7 @@ folder, so no server or account is involved apart from git remotes you choose to
 
 - **One rendered editor** (CodeMirror 6 + KaTeX): markdown syntax is hidden except where the cursor is,
   and equations are rendered. Click an equation to edit its source with a live preview, then press Enter.
-- **LaTeX documents look like the paper**: title block, numbered sections, theorem/proof environments,
+- **LaTeX documents look like the paper** (a dark page by default; ☾ Dark page / ☀ Light page in the toolbar switches): title block, numbered sections, theorem/proof environments,
   lists, equations numbered across the document, working `\ref` / `\eqref` / `\cite`, footnotes and images.
 - **Colored boxes** in markdown: `::: green Optional title` … `:::` (blue, green, yellow, orange, red,
   purple, gray), inserted with the ▢ Box button or by wrapping selected lines.

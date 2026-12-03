@@ -592,3 +592,32 @@ dialog [data-show-src=git] { margin: 2px 0 8px 24px; }
 .cm-tex-mode .cm-line.cm-tex-offlast { border-bottom: 1px dashed #cfcdc7; padding-bottom: 3px; margin-bottom: 4px; }
 .cm-tex-mode .cm-tex-off, .cm-tex-mode .cm-tex-off * { color: #9a9a9a !important; font-weight: 400 !important; font-style: normal !important; text-decoration: none; }
 .cm-tex-offtag { display: block; margin-top: 6px; font-family: var(--sans); font-size: 10.5px; line-height: 18px; color: #77746c; background: #eeece7; border: 1px dashed #cfcdc7; border-bottom: 0; border-radius: 6px 6px 0 0; padding: 0 10px; text-align: left; text-indent: 0; }
+/* ---------- LaTeX: dark page (the default; ☾ / ☀ in the toolbar switches) ---------- */
+#editorHost.paper-dark .cm-tex-mode {
+  color-scheme: dark;
+  --text: #e4e4e4; --muted: #9aa0a6; --border: #3a3c42; --panel: #1f2024; --accent: #9b9cff; --accent-soft: #2a2b45;
+  --ins-bg: #12371f; --ins-fg: #a7f3c0; --del-bg: #431c1c; --del-fg: #fecaca; --mark: rgba(250, 204, 21, .28);
+  --mark-work: rgba(129, 140, 248, .3); --code-bg: rgba(255,255,255,.07);
+  --bl: #2dd4bf; --bl-soft: rgba(45, 212, 191, .14); --bl-del: #94a3b8;
+}
+#editorHost.paper-dark .cm-tex-mode .cm-scroller { background: #0f1012; }
+#editorHost.paper-dark .cm-tex-mode .cm-content { background: #1b1c20; color: #e4e4e4; caret-color: #fff; box-shadow: 0 0 0 1px #2c2e33, 0 12px 34px rgba(0,0,0,.5); }
+#editorHost.paper-dark .cm-tex-mode .cm-cursor { border-left-color: #fff; }
+#editorHost.paper-dark .cm-tex-mode .cm-panels { color-scheme: dark; }
+#editorHost.paper-dark .cm-tex-fn { color: #a8a8a8; }
+#editorHost.paper-dark .cm-tex-fn::before, #editorHost.paper-dark .cm-tex-fn::after { color: #6f6f6f; }
+#editorHost.paper-dark .cm-tex-bad { color: #f87171; }
+#editorHost.paper-dark .cm-tex-mode .cm-line.cm-tex-preamble { color: #b4b4b4; background: #222327; }
+#editorHost.paper-dark .cm-tex-preamble-chip { color: #a0a0a0; background: #24252a; border-color: #45474e; }
+#editorHost.paper-dark .cm-tex-mode .cm-tex-comment { color: #8a8a8a; }
+#editorHost.paper-dark .cm-tex-mode .cm-tex-cmd, #editorHost.paper-dark .cm-tex-mode .cm-tex-env { color: #9da2cf; }
+#editorHost.paper-dark .cm-tex-imgph { border-color: #55575e; color: #9a9a9a; }
+#editorHost.paper-dark .cm-tex-mode .cm-sug-ins { color: #93c5fd; background: rgba(59, 130, 246, .2); }
+#editorHost.paper-dark .cm-tex-mode .cm-sug-del { color: #fdba74; background: rgba(249, 115, 22, .18); }
+#editorHost.paper-dark .cm-tex-mode .cm-note { color: #d8b4fe; background: rgba(168, 85, 247, .2); }
+#editorHost.paper-dark .cm-tex-mode .cm-note-tag { color: #c084fc; }
+#editorHost.paper-dark .cm-tex-mode .cm-line.cm-tex-offline { color: #8a8a8a; background: repeating-linear-gradient(-45deg, #202125 0 6px, #1d1e22 6px 12px); border-left-color: #45474e; border-right-color: #45474e; }
+#editorHost.paper-dark .cm-tex-mode .cm-line.cm-tex-offlast { border-bottom-color: #45474e; }
+#editorHost.paper-dark .cm-tex-mode .cm-tex-off, #editorHost.paper-dark .cm-tex-mode .cm-tex-off * { color: #8a8a8a !important; }
+#editorHost.paper-dark .cm-tex-offtag { color: #a09c92; background: #26272b; border-color: #45474e; }
+#paperTheme { white-space: nowrap; }
