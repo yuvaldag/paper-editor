@@ -1241,25 +1241,30 @@ async function compile({ force = false } = {}) {
 }
 function renderTexErrors(r) {
   const box = $('#texErrors');
-  // Errors always show; warnings of a good compile show too, until closed with ✕ (then they stay
-  // closed until the warnings change, so the regular recompiles don't keep reopening them).
-  S.texMsgKey = r.errors.map((e) => `${e.kind}:${e.file || ''}:${e.line || ''}:${e.message}`).join('\n');
-  if (!r.errors.length || (r.ok && S.texMsgClosed === S.texMsgKey)) { box.hidden = true; return; }
+  // Errors of a failed compile open in full. Warnings of a good compile are one collapsed line
+  // ("▸ 2 warnings") that opens like a dropdown and stays open or closed across recompiles.
+  if (!r.errors.length) { box.hidden = true; return; }
   box.hidden = false;
-  box.innerHTML = `<div class="te-head"><b>${r.ok ? 'Warnings' : 'LaTeX errors'}</b>
-      <button class="ghost" data-act="output">Show output</button><button class="ghost" data-act="close">✕</button></div>` +
-    r.errors.map((e) => {
+  const warnOnly = r.ok, open = !warnOnly || S.texWarnOpen;
+  box.classList.toggle('collapsed', !open);
+  const n = r.errors.length;
+  box.innerHTML = `<div class="te-head">${warnOnly
+      ? `<button class="ghost te-toggle" data-act="toggle">${open ? '▾' : '▸'} ${n} warning${n > 1 ? 's' : ''}</button><span class="spacer"></span>`
+      : '<b>LaTeX errors</b>'}
+      ${open ? '<button class="ghost" data-act="output">Show output</button>' : ''}${warnOnly ? '' : '<button class="ghost" data-act="close">✕</button>'}</div>` +
+    (open ? r.errors : []).map((e) => {
       const ef = e.file ? e.file.replace(/^\.\//, '') : r.root || S.file;
       const here = ef === S.file;
       const target = e.line ? (here ? `data-line="${e.line}"` : S.files.some((x) => x.name === ef) ? `data-file="${esc(ef)}" data-line="${e.line}"` : '') : '';
       const where = e.line ? `<span class="te-line">${here ? '' : esc(ef) + ' '}line ${e.line}</span>` : '';
       return `<div class="te-row ${e.kind}" ${target}><span class="te-kind">${e.kind}</span>${where}<span>${esc(e.message)}</span></div>`;
     }).join('') +
-    `<pre class="te-output" hidden>${esc(r.output || '')}</pre>`;
+    (open ? `<pre class="te-output" hidden>${esc(r.output || '')}</pre>` : '');
 }
 $('#texErrors').addEventListener('click', (e) => {
   const act = e.target.dataset.act;
-  if (act === 'close') { S.texMsgClosed = S.texMsgKey; return ($('#texErrors').hidden = true); }
+  if (act === 'close') return ($('#texErrors').hidden = true);
+  if (act === 'toggle') { S.texWarnOpen = !S.texWarnOpen; return S.lastCompile && renderTexErrors(S.lastCompile); }
   if (act === 'output') { const o = $('#texErrors .te-output'); o.hidden = !o.hidden; return; }
   const row = e.target.closest('[data-line]');
   if (row && row.dataset.file && row.dataset.file !== S.file) {
