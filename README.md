@@ -21,7 +21,7 @@ folder, so no server or account is involved apart from git remotes you choose to
   editor to save it in `figures/` and insert the right markdown or `figure` environment.
 - **Compile to PDF** with a real LaTeX compiler (Tectonic, latexmk or pdflatex). The PDF can be shown beside
   the editor and recompiles as you type. Errors are listed with clickable line numbers. Search the PDF with
-  🔍 in its header (or ⌘F after clicking in the PDF); matches are highlighted and stepped through with Enter. ⬇ downloads the PDF shown
+  🔍 in its header (or ⌘F after clicking in the PDF); matches are highlighted and stepped through with Enter. ⤓ Download saves the PDF shown
   (clean, with changes, or the baseline's).
 - **Comments for Claude**: select text and click *Comment*, or send a general request. A chat that
   watches the project wakes up, edits the file, and replies under your comment.

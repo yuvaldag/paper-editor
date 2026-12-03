@@ -1096,7 +1096,7 @@ $('#pdfSync').onmousedown = (e) => e.preventDefault(); // keep the editor's curs
 $('#pdfSync').onclick = () => sourceToPdf();
 $('#pdfZoomIn').onclick = async () => (await viewer()).setZoom((S.pv.zoom || 1) * 1.2);
 $('#pdfZoomOut').onclick = async () => (await viewer()).setZoom((S.pv.zoom || 1) / 1.2);
-// ⬇: download the PDF that is shown (clean, with changes, or the baseline's).
+// ⤓ Download: download the PDF that is shown (clean, with changes, or the baseline's).
 $('#pdfDownload').onclick = () => {
   if (!S.pdfShown) return toast('Compile the PDF first.');
   const a = document.createElement('a');
@@ -1195,7 +1195,7 @@ async function compile({ force = false } = {}) {
       const url = `${P()}/pdf/${enc(r.pdf)}?t=${Date.now()}`;
       showPdf(url);
       $('#compileState').dataset.url = url;
-      // What ⬇ downloads: the PDF shown, named after the file and the variant (main.pdf, main-with-changes.pdf, …).
+      // What ⤓ Download saves: the PDF shown, named after the file and the variant (main.pdf, main-with-changes.pdf, …).
       const stem = r.pdf.replace(/^.*\//, '').replace(/\.pdf$/i, '');
       const tag = asBaseline ? `-${(S.doc.baseline.label || 'baseline').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'baseline'}` : variant === 'diff' ? '-with-changes' : '';
       S.pdfShown = { url, name: `${stem}${tag}.pdf` };
