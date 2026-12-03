@@ -111,6 +111,7 @@ async function openFile(f, { compileNow = true } = {}) {
   S.doc = null;
   S.viewBaseline = false;
   S.lastCompile = null;
+  S.pdfShown = null;
   setHash();
   renderFiles();
   await loadFile();
@@ -340,6 +341,7 @@ async function setViewBaseline(on) {
   if (on) await flushSave();
   S.viewBaseline = on;
   S.lastCompile = null;
+  S.pdfShown = null;
   if (on) showBaselineText();
   else await loadFile();
   if (isTex() && S.pdfOpen) compile();
@@ -1025,6 +1027,7 @@ $('#pdfVariant').addEventListener('click', (e) => {
   if (!b || b.disabled || b.dataset.pv === S.pdfVariant) return;
   S.pdfVariant = b.dataset.pv;
   S.lastCompile = null;
+  S.pdfShown = null;
   renderPdfHead();
   if (!S.pdfOpen) { S.pdfOpen = true; localStorage.setItem('mds-pdf', '1'); renderTexControls(); }
   compile();
@@ -1093,6 +1096,16 @@ $('#pdfSync').onmousedown = (e) => e.preventDefault(); // keep the editor's curs
 $('#pdfSync').onclick = () => sourceToPdf();
 $('#pdfZoomIn').onclick = async () => (await viewer()).setZoom((S.pv.zoom || 1) * 1.2);
 $('#pdfZoomOut').onclick = async () => (await viewer()).setZoom((S.pv.zoom || 1) / 1.2);
+// ⬇: download the PDF that is shown (clean, with changes, or the baseline's).
+$('#pdfDownload').onclick = () => {
+  if (!S.pdfShown) return toast('Compile the PDF first.');
+  const a = document.createElement('a');
+  a.href = S.pdfShown.url;
+  a.download = S.pdfShown.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+};
 
 // Search in the PDF: a bar under the PDF header. ⌘F opens it instead of the document search when the last
 // click was in the PDF pane. Matches stay highlighted (and are found again) when the PDF recompiles.
@@ -1182,6 +1195,10 @@ async function compile({ force = false } = {}) {
       const url = `${P()}/pdf/${enc(r.pdf)}?t=${Date.now()}`;
       showPdf(url);
       $('#compileState').dataset.url = url;
+      // What ⬇ downloads: the PDF shown, named after the file and the variant (main.pdf, main-with-changes.pdf, …).
+      const stem = r.pdf.replace(/^.*\//, '').replace(/\.pdf$/i, '');
+      const tag = asBaseline ? `-${(S.doc.baseline.label || 'baseline').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'baseline'}` : variant === 'diff' ? '-with-changes' : '';
+      S.pdfShown = { url, name: `${stem}${tag}.pdf` };
     }
   } catch (e) {
     $('#compileState').className = 'bad';
