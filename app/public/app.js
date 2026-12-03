@@ -148,6 +148,7 @@ async function refreshState() {
   S.watch = st.watch;
   S.requests = st.requests;
   checkSmartResults();
+  renderAutoAccept();
   if (st.git) S.git = st.git;
   renderEmpty();
   renderGit();
@@ -205,6 +206,14 @@ async function loadFile() {
   renderBaseline();
   if (S.viewBaseline) { if (d.baseline) return showBaselineText(); S.viewBaseline = false; renderBaseline(); }
   if (pending && !S.autoNoteFix) await autoAcceptNoteRemovals();
+  // Auto-accept (opt-in per project): take Claude's edits as they arrive instead of reviewing them.
+  if (S.reviewing && autoAcceptOn() && !S.autoAccepting) {
+    const n = S.hunks.length;
+    S.autoAccepting = true;
+    try { await resolveHunk(-1, true); } finally { S.autoAccepting = false; }
+    if (n) toast(`Accepted ${n} change${n > 1 ? 's' : ''} from Claude automatically.`, 5000);
+    return;
+  }
   // New changes from Claude: never move the user's cursor; offer to jump there instead.
   if (pending && !fresh && !S.autoNoteFix && d.hash !== prevHash && S.reviewing && S.hunks.length > hadChanges) {
     const n = S.hunks.length;
@@ -1454,6 +1463,23 @@ $('#smartInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); runSmartSearch(); }
   else if (e.key === 'Escape') { e.preventDefault(); closeSmartBar(); }
 });
+
+// Auto-accept Claude's edits: a per-project, per-browser choice, off unless switched on.
+const autoAcceptKey = () => `mds-autoaccept:${S.project}`;
+function autoAcceptOn() {
+  try { return !!S.project && localStorage.getItem(autoAcceptKey()) === '1'; } catch { return false; }
+}
+function renderAutoAccept() { $('#autoAccept').checked = autoAcceptOn(); }
+$('#autoAccept').onchange = async () => {
+  const on = $('#autoAccept').checked;
+  try { localStorage.setItem(autoAcceptKey(), on ? '1' : '0'); } catch {}
+  if (on && S.reviewing) {
+    const n = S.hunks.length;
+    if (!confirm(`Auto-accept is on for ${S.project}. Accept the ${n} change${n > 1 ? 's' : ''} Claude made that you haven't reviewed yet?`)) return;
+    S.autoAccepting = true;
+    try { await resolveHunk(-1, true); } finally { S.autoAccepting = false; }
+  }
+};
 
 async function sendAsk() {
   const ta = $('#askText');
