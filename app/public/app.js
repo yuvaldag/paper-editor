@@ -258,8 +258,15 @@ function markActiveSection() {
 $('#outline').addEventListener('click', (e) => {
   const li = e.target.closest('li');
   if (!li) return;
-  ed.goTo(S.outline[+li.dataset.i].pos);
+  const pos = S.outline[+li.dataset.i].pos;
+  ed.goTo(pos);
   setTimeout(markActiveSection, 50);
+  // The PDF jumps to the same section.
+  if (isTex() && S.pdfOpen && !S.viewBaseline) {
+    const line = ed.view.state.doc.lineAt(Math.min(pos, ed.view.state.doc.length)).number;
+    followLine = line;
+    showLineInPdf(line, { quiet: true });
+  }
 });
 let olRaf = 0;
 ed.onScroll(() => { if (!olRaf) olRaf = requestAnimationFrame(() => { olRaf = 0; markActiveSection(); }); });
