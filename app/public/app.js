@@ -1100,6 +1100,19 @@ async function sourceToPdf() {
   if (!S.lastCompile || !S.lastCompile.pdf) return toast('Compile the PDF first.');
   showLineInPdf(ed.view.state.doc.lineAt(ed.getSelection().from).number);
 }
+// The PDF follows your cursor: when you move it to another line (click or keys), that line is shown and
+// highlighted in the PDF. Only your own moves count, not reloads from Claude's edits.
+let followLine = 0, followT = 0;
+function followCursorInPdf() {
+  if (!isTex() || !S.pdfOpen || S.viewBaseline || !S.lastCompile || !S.lastCompile.pdf) return;
+  const line = ed.view.state.doc.lineAt(ed.getSelection().from).number;
+  if (line === followLine) return;
+  followLine = line;
+  clearTimeout(followT);
+  followT = setTimeout(() => showLineInPdf(line, { quiet: true }), 250);
+}
+$('#editorHost').addEventListener('mouseup', () => setTimeout(followCursorInPdf, 0));
+$('#editorHost').addEventListener('keyup', () => followCursorInPdf());
 // Scroll the PDF to a line of the current file (SyncTeX) and flash a marker there.
 // quiet: no messages when it can't (used to follow Claude's changes while stepping through them).
 async function showLineInPdf(line, { quiet = false } = {}) {
