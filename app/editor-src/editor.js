@@ -26,6 +26,10 @@ const modeField = StateField.define({
     return v;
   },
 });
+// LaTeX files get the typeset-paper look through the class cm-tex-mode on the editor. CodeMirror rewrites the
+// editor's class attribute itself (e.g. adding cm-focused on the first click), so the class has to come from
+// editorAttributes; a class added with classList would be dropped on the next such update.
+const modeClass = EditorView.editorAttributes.compute([modeField], (s) => (s.field(modeField) === 'tex' ? { class: 'cm-tex-mode' } : {}));
 
 // ---------- markdown extension: $inline$, $$display$$, \( \), \[ \], \begin{align}… ----------
 const MathExt = {
@@ -1645,6 +1649,7 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
       doc: '',
       extensions: [
         modeField,
+        modeClass,
         focusField,
         focusTracker,
         editModeField,
@@ -1805,7 +1810,6 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
       view.dispatch({
         effects: [setModeEffect.of(mode), langConf.reconfigure(mode === 'tex' ? [] : mdLanguage)],
       });
-      view.dom.classList.toggle('cm-tex-mode', mode === 'tex');
     },
     setDoc(text) {
       const cur = view.state.doc.toString();
