@@ -1037,7 +1037,7 @@ const viewerReady = new Promise((resolve) => {
 });
 async function viewer() {
   await viewerReady;
-  if (!S.pv) S.pv = PdfView.create($('#pdfView'), { onDblClick: pdfToSource });
+  if (!S.pv) S.pv = PdfView.create($('#pdfView'), { onDblClick: pdfToSource, onSearch: showPdfFindCount });
   return S.pv;
 }
 async function showPdf(url) {
@@ -1085,6 +1085,62 @@ $('#pdfSync').onmousedown = (e) => e.preventDefault(); // keep the editor's curs
 $('#pdfSync').onclick = () => sourceToPdf();
 $('#pdfZoomIn').onclick = async () => (await viewer()).setZoom((S.pv.zoom || 1) * 1.2);
 $('#pdfZoomOut').onclick = async () => (await viewer()).setZoom((S.pv.zoom || 1) / 1.2);
+
+// Search in the PDF: a bar under the PDF header. ⌘F opens it instead of the document search when the last
+// click was in the PDF pane. Matches stay highlighted (and are found again) when the PDF recompiles.
+let pdfFindT = 0;
+function openPdfFind() {
+  if (!S.pdfOpen || $('#pdfPane').hidden) return false;
+  $('#pdfFindBar').hidden = false;
+  $('#pdfFindBtn').classList.add('on');
+  const i = $('#pdfFindInput');
+  i.focus();
+  i.select();
+  if (i.value.trim()) runPdfFind();
+  return true;
+}
+function closePdfFind() {
+  clearTimeout(pdfFindT);
+  pdfFindT = 0;
+  $('#pdfFindBar').hidden = true;
+  $('#pdfFindBtn').classList.remove('on');
+  if (S.pv) S.pv.clearSearch();
+  showPdfFindCount();
+}
+async function runPdfFind() {
+  clearTimeout(pdfFindT);
+  pdfFindT = 0;
+  const v = await viewer();
+  if (!v.loaded) return toast('Compile the PDF first.');
+  if ((await v.search($('#pdfFindInput').value)) != null) showPdfFindCount();
+}
+function showPdfFindCount() {
+  const v = S.pv, q = $('#pdfFindInput').value.trim(), n = v && !$('#pdfFindBar').hidden && q ? v.hits.length : -1;
+  $('#pdfFindCount').textContent = n < 0 ? '' : n ? `${v.cur + 1} / ${n}` : 'No matches';
+  $('#pdfFindBar').classList.toggle('none', n === 0);
+}
+async function pdfFindStep(dir) {
+  if (pdfFindT || !S.pv || normalizeQuery($('#pdfFindInput').value) !== S.pv.query) return runPdfFind();
+  S.pv.step(dir);
+  showPdfFindCount();
+}
+const normalizeQuery = (q) => q.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+$('#pdfFindBtn').onclick = () => ($('#pdfFindBar').hidden ? openPdfFind() : closePdfFind());
+$('#pdfFindClose').onclick = closePdfFind;
+$('#pdfFindNext').onclick = () => pdfFindStep(1);
+$('#pdfFindPrev').onclick = () => pdfFindStep(-1);
+$('#pdfFindInput').addEventListener('input', () => { clearTimeout(pdfFindT); pdfFindT = setTimeout(runPdfFind, 200); });
+$('#pdfFindInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); pdfFindStep(e.shiftKey ? -1 : 1); }
+  else if (e.key === 'Escape') { e.preventDefault(); closePdfFind(); }
+});
+document.addEventListener('mousedown', (e) => { S.pdfFocus = !!e.target.closest('#pdfPane'); }, true);
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'f') return;
+  if (!S.pdfFocus || !openPdfFind()) return;
+  e.preventDefault();
+  e.stopPropagation(); // before the editor's own ⌘F
+}, true);
 function scheduleCompile() {
   if (!isTex() || !S.pdfOpen) return;
   clearTimeout(S.compileT);

@@ -6,10 +6,39 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.
 
 const GAP = 12; // px between pages
 
+// Search normalization: Unicode-compatible forms (ligatures like "ﬁ" -> "fi", math italic letters -> plain),
+// lower case, and any run of whitespace -> one space. `map[k]` is the index in the original text of the
+// k-th normalized character, so matches can be placed back on the page.
+function normalize(text, withMap = false) {
+  let s = '';
+  const map = [];
+  let space = true;
+  for (let i = 0; i < text.length; i++) {
+    for (const c of text[i].normalize('NFKC').toLowerCase()) {
+      if (/\s/.test(c)) {
+        if (space) continue;
+        s += ' ';
+        space = true;
+      } else {
+        s += c;
+        space = false;
+      }
+      if (withMap) map.push(i);
+    }
+  }
+  if (s.endsWith(' ')) { s = s.slice(0, -1); map.pop(); }
+  return withMap ? { s, map } : s;
+}
+
 class PdfView {
-  constructor(host, { onDblClick } = {}) {
+  constructor(host, { onDblClick, onSearch } = {}) {
     this.host = host;
     this.onDblClick = onDblClick;
+    this.onSearch = onSearch; // called when the matches change by themselves (the PDF was reloaded)
+    this.query = '';
+    this.hits = []; // { p, rects: [{x, y, w, h} as fractions of the page] }
+    this.cur = -1;
+    this.searchId = 0;
     this.zoom = 1;
     this.doc = null;
     this.pages = []; // { num, page, w, h, el, canvas, scale, task }
@@ -87,6 +116,11 @@ class PdfView {
     if (old.doc) old.doc.destroy();
     this.doc = doc;
     this.renderVisible();
+    // Keep an open search alive across recompiles, staying near the match the reader was on.
+    if (this.query) {
+      const n = await this.search(this.query, { keep: true });
+      if (n != null && this.onSearch) this.onSearch();
+    }
   }
   bindDblClick(inner) {
     inner.addEventListener('dblclick', (e) => {
@@ -168,11 +202,125 @@ class PdfView {
   }
   clear() {
     this.loadId++;
+    this.searchId++;
+    this.hits = [];
+    this.cur = -1;
     for (const p of this.pages) if (p.task) p.task.cancel();
     if (this.doc) this.doc.destroy();
     this.doc = null;
     this.pages = [];
     this.inner.innerHTML = '';
+  }
+
+  // ---------- search ----------
+  // The text of a page with the box of each text run, from pdf.js's text content (cached per page).
+  pageText(p) {
+    if (!p.textP) {
+      p.textP = (async () => {
+        const vp = p.page.getViewport({ scale: 1 });
+        const tc = await p.page.getTextContent();
+        let text = '';
+        const runs = [];
+        for (const it of tc.items) {
+          if (typeof it.str !== 'string') continue;
+          if (it.str) {
+            const t = pdfjsLib.Util.transform(vp.transform, it.transform);
+            const h = Math.hypot(t[2], t[3]) || it.height || 1;
+            runs.push({ start: text.length, end: text.length + it.str.length, x: t[4], y: t[5] - h, w: it.width, h });
+            text += it.str;
+          }
+          if (it.hasEOL && text && !text.endsWith(' ')) text += ' ';
+        }
+        return { ...normalize(text, true), runs, W: vp.width, H: vp.height };
+      })();
+    }
+    return p.textP;
+  }
+  // Boxes (as fractions of the page) covering original characters [a, b) of a page.
+  rectsFor(T, a, b) {
+    const out = [];
+    for (const r of T.runs) {
+      if (r.end <= a || r.start >= b) continue;
+      const len = r.end - r.start;
+      const x0 = r.x + (r.w * (Math.max(a, r.start) - r.start)) / len;
+      const x1 = r.x + (r.w * (Math.min(b, r.end) - r.start)) / len;
+      out.push({ x: x0 / T.W, y: (r.y - r.h * 0.1) / T.H, w: Math.max(1, x1 - x0) / T.W, h: (r.h * 1.25) / T.H });
+    }
+    return out;
+  }
+  // Find every match of `query` (case-insensitive, any whitespace matches any whitespace). Returns the number
+  // of matches, or null if a newer search started meanwhile. keep: stay near the current match (after a reload).
+  async search(query, { keep = false } = {}) {
+    const id = ++this.searchId;
+    const q = normalize(query || '');
+    const old = keep && this.cur >= 0 ? this.hits[this.cur] : null;
+    const oldAt = old ? { page: old.p.num, y: old.rects[0] ? old.rects[0].y : 0 } : null;
+    this.query = q;
+    this.removeHits();
+    this.hits = [];
+    this.cur = -1;
+    if (!q) return 0;
+    const hits = [];
+    for (const p of this.pages) {
+      const T = await this.pageText(p);
+      if (id !== this.searchId) return null;
+      for (let i = T.s.indexOf(q); i !== -1; i = T.s.indexOf(q, i + 1)) {
+        hits.push({ p, rects: this.rectsFor(T, T.map[i], T.map[i + q.length - 1] + 1) });
+      }
+    }
+    this.hits = hits;
+    if (hits.length) {
+      // Start from the match the reader was on, else the first match at or below the top of the view.
+      const at = (h) => h.p.el.offsetTop + (h.rects[0] ? h.rects[0].y : 0) * h.p.el.offsetHeight;
+      let k = oldAt ? hits.findIndex((h) => h.p.num > oldAt.page || (h.p.num === oldAt.page && (h.rects[0] ? h.rects[0].y : 0) >= oldAt.y - 1e-4)) : hits.findIndex((h) => at(h) >= this.host.scrollTop);
+      this.cur = k < 0 ? 0 : k;
+    }
+    this.drawHits();
+    if (this.cur >= 0 && !keep) this.focusHit();
+    return hits.length;
+  }
+  removeHits() { for (const el of this.inner.querySelectorAll('.pv-hit')) el.remove(); }
+  drawHits() {
+    this.removeHits();
+    this.hits.forEach((h, k) => {
+      h.els = h.rects.map((r) => {
+        const d = document.createElement('div');
+        d.className = k === this.cur ? 'pv-hit cur' : 'pv-hit';
+        d.style.left = `${r.x * 100}%`;
+        d.style.top = `${r.y * 100}%`;
+        d.style.width = `${r.w * 100}%`;
+        d.style.height = `${r.h * 100}%`;
+        h.p.el.appendChild(d);
+        return d;
+      });
+    });
+  }
+  focusHit() {
+    const h = this.hits[this.cur];
+    if (!h || !h.rects.length) return;
+    const r = h.rects[0], el = h.p.el;
+    this.host.scrollTo({
+      top: Math.max(0, el.offsetTop + r.y * el.offsetHeight - this.host.clientHeight / 3),
+      left: Math.max(0, el.offsetLeft + r.x * el.offsetWidth - this.host.clientWidth / 3),
+      behavior: 'smooth',
+    });
+    setTimeout(() => this.renderVisible(), 400);
+  }
+  // Go to the next (dir = 1) or previous (dir = -1) match.
+  step(dir) {
+    if (!this.hits.length) return;
+    const was = this.hits[this.cur];
+    if (was) for (const d of was.els || []) d.classList.remove('cur');
+    this.cur = (this.cur + dir + this.hits.length) % this.hits.length;
+    for (const d of this.hits[this.cur].els || []) d.classList.add('cur');
+    this.focusHit();
+  }
+  clearSearch() {
+    this.searchId++;
+    this.query = '';
+    this.hits = [];
+    this.cur = -1;
+    this.removeHits();
   }
 }
 
