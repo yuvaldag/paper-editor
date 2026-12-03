@@ -191,12 +191,33 @@ function scanTex(state) {
   if (texCache.has(doc)) return texCache.get(doc);
   const text = doc.toString();
   const n = text.length;
-  const math = [], comments = [];
+  const math = [], comments = [], disabled = [];
   let i = 0;
   while (i < n) {
     const c = text[i];
     if (c === '\\') {
       const nx = text[i + 1];
+      // \iffalse … \fi and \begin{comment} … \end{comment}: left out of the PDF
+      if (nx === 'i' && /^\\iffalse(?![a-zA-Z])/.test(text.slice(i, i + 9))) {
+        const re = /%[^\n]*|\\(if[a-zA-Z]*|fi)(?![a-zA-Z])/g;
+        re.lastIndex = i + 8;
+        let depth = 1, end = n, m;
+        while ((m = re.exec(text))) {
+          if (!m[1]) continue; // inside a % comment
+          if (m[1] === 'fi') { if (--depth === 0) { end = m.index + 3; break; } }
+          else depth++;
+        }
+        disabled.push([i, end, 'iffalse']);
+        i = end;
+        continue;
+      }
+      if (nx === 'b' && text.startsWith('\\begin{comment}', i)) {
+        const e = text.indexOf('\\end{comment}', i + 15);
+        const end = e < 0 ? n : e + 13;
+        disabled.push([i, end, 'comment']);
+        i = end;
+        continue;
+      }
       if (nx === 'b' && text.startsWith('\\begin{', i)) {
         const m = /^\\begin\{([a-zA-Z]+\*?)\}/.exec(text.slice(i, i + 40));
         if (m && MATH_ENVS.has(m[1])) {
@@ -255,7 +276,7 @@ function scanTex(state) {
     }
     i++;
   }
-  const res = { math, comments, text };
+  const res = { math, comments, disabled, text };
   texCache.set(doc, res);
   return res;
 }
@@ -752,12 +773,14 @@ const modelCache = new WeakMap();
 function texModel(state) {
   const doc = state.doc;
   if (modelCache.has(doc)) return modelCache.get(doc);
-  const { math, comments, text } = scanTex(state);
+  const { math, comments, disabled, text } = scanTex(state);
   const mask = new Uint8Array(text.length + 1);
   for (const m of math) mask.fill(1, m.from, m.to);
   for (const [a, b] of comments) mask.fill(1, a, b);
+  // nothing inside \iffalse … \fi counts: no sections (outline, numbering), environments, labels, …
+  for (const [a, b] of disabled) mask.fill(1, a, b);
   const M = {
-    math, comments, text, mask, sections: [], envs: [], items: [], labels: {}, labelRanges: [], footnotes: [],
+    math, comments, disabled, text, mask, sections: [], envs: [], items: [], labels: {}, labelRanges: [], footnotes: [],
     captions: [], cites: {}, meta: {}, metaPos: {}, thmDefs: {}, beginDoc: null, endDoc: null, maketitle: [],
   };
   for (const [k, v] of Object.entries(THM_DEFAULTS)) M.thmDefs[k] = { label: v, counter: k, numbered: true, within: null };
@@ -1081,6 +1104,18 @@ function buildTexPreview(state) {
     else replace(el.from, doc.length, { block: true });
   }
   const inBody = (p) => p >= bodyFrom && p < bodyTo;
+
+  // 2b. \iffalse … \fi / comment environments: shown as greyed-out source, nothing inside is rendered
+  for (const [a, b, kind] of M.disabled) {
+    if (!inBody(a)) continue;
+    claimed.push([a, b]);
+    decos.push(Decoration.mark({ class: 'cm-tex-off' }).range(a, b));
+    const first = doc.lineAt(a);
+    eachLine(a, Math.max(a, b - 1), (l) => lineClass(l.from, 'cm-tex-offline' + (l.from === first.from ? ' cm-tex-offfirst' : '') + (l.to >= b ? ' cm-tex-offlast' : '')));
+    const lines = doc.lineAt(Math.max(a, b - 1)).number - first.number + 1;
+    const tag = `Commented out${kind === 'iffalse' ? ' (\\iffalse … \\fi)' : ''} · not in the PDF${lines > 1 ? ` · ${lines} lines` : ''}`;
+    decos.push(Decoration.widget({ widget: new HtmlWidget(escHtml(tag), 'cm-tex-offtag', true), block: true, side: -1 }).range(first.from));
+  }
 
   // 3. title block
   for (const mt of M.maketitle) {
