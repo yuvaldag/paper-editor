@@ -294,31 +294,34 @@ function resolveTexRoot(p, f) {
   return { root: f, reason: 'self' };
 }
 
-function compileTex(p, f) {
+// opts.baseline: compile the baseline versions instead (files without a baseline use their current text);
+// the PDF goes to build/baseline/ so it never replaces the PDF of the current text.
+function compileTex(p, f, { baseline = false } = {}) {
   checkFile(f);
   if (!f.endsWith('.tex')) return Promise.resolve({ ok: false, errors: [{ kind: 'error', message: 'Only .tex files can be compiled' }] });
   const requested = f;
   const { root, reason } = resolveTexRoot(p, f);
   f = root;
-  const key = p + '/' + f;
+  const key = p + '/' + f + (baseline ? '#baseline' : '');
   if (compiling.has(key)) return compiling.get(key);
   const job = new Promise((resolve) => {
     const c = findCompiler();
     if (!c)
       return resolve({ ok: false, compiler: null, errors: [{ kind: 'error', message: 'No LaTeX compiler found. Install one, e.g.: brew install tectonic' }] });
     const dir = projDir(p);
-    const out = path.join(dir, 'build');
+    const out = path.join(dir, 'build', ...(baseline ? ['baseline'] : []));
     fs.mkdirSync(out, { recursive: true });
     // Suggestions {++ ++}/{-- --} and instructions {>> <<} are not LaTeX: compile a cleaned copy
     // (suggestions applied, instructions removed) when any .tex file contains them.
     let cwd = dir;
     const texs = listFiles(p).filter((x) => x.endsWith('.tex'));
-    if (texs.some((x) => /\{\+\+|\{--|\{>>/.test(readText(filePath(p, x)) || ''))) {
+    const source = (x) => (baseline ? readText(baselinePath(p, x)) : null) ?? readText(filePath(p, x)) ?? '';
+    if (baseline || texs.some((x) => /\{\+\+|\{--|\{>>/.test(readText(filePath(p, x)) || ''))) {
       cwd = path.join(out, '.src');
       fs.rmSync(cwd, { recursive: true, force: true });
       fs.mkdirSync(cwd, { recursive: true });
       for (const x of texs)
-        fs.writeFileSync(path.join(cwd, x), (readText(filePath(p, x)) || '').replace(/\{\+\+([\s\S]*?)\+\+\}|\{--([\s\S]*?)--\}|\{>>([\s\S]*?)<<\}/g, (_, ins) => ins ?? ''));
+        fs.writeFileSync(path.join(cwd, x), source(x).replace(/\{\+\+([\s\S]*?)\+\+\}|\{--([\s\S]*?)--\}|\{>>([\s\S]*?)<<\}/g, (_, ins) => ins ?? ''));
     }
     const args =
       c.name === 'tectonic' ? ['-X', 'compile', '--outdir', out, '--keep-logs', ...(cwd !== dir ? ['-Z', `search-path=${dir}`] : []), f]
@@ -339,9 +342,9 @@ function compileTex(p, f) {
       if (!ok && !errors.some((e) => e.kind === 'error'))
         errors.unshift({ kind: 'error', line: null, message: err && err.killed ? 'Compilation timed out' : 'Compilation failed (see output)' });
       resolve({
-        ok, compiler: c.name, ms: Date.now() - started, pdf: exists ? pdfName : null, stale: exists && !fresh,
-        root: f, requested, rootReason: reason,
-        pdfPath: exists ? path.join('projects', p, 'build', pdfName) : null, errors, output: output.slice(-8000),
+        ok, compiler: c.name, ms: Date.now() - started, pdf: exists ? (baseline ? 'baseline/' : '') + pdfName : null, stale: exists && !fresh,
+        root: f, requested, rootReason: reason, baseline,
+        pdfPath: exists ? path.join('projects', p, 'build', ...(baseline ? ['baseline'] : []), pdfName) : null, errors, output: output.slice(-8000),
       });
     });
   }).finally(() => compiling.delete(key));

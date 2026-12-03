@@ -13,6 +13,7 @@ const S = {
   sel: null, hotReq: null, lastReqJSON: '', replyTo: null,
   editMode: localStorage.getItem('mds-editmode') || 'edit', sentKey: '',
   showBaseline: localStorage.getItem('mds-baseline') !== '0', blFocus: -1,
+  viewBaseline: false, // showing the baseline text itself (read-only) instead of the current text
   pdfOpen: localStorage.getItem('mds-pdf') === '1', compiling: false, compileAgain: false, compileT: null, lastCompile: null,
 };
 const isTex = () => !!S.file && S.file.endsWith('.tex');
@@ -96,7 +97,7 @@ function readHash() {
 
 async function openProject(p, f = null) {
   await flushSave();
-  Object.assign(S, { project: p, file: f, doc: null, requests: [], lastReqJSON: '', replyTo: null, git: null });
+  Object.assign(S, { project: p, file: f, doc: null, requests: [], lastReqJSON: '', replyTo: null, git: null, viewBaseline: false });
   api('GET', `/api/p/${enc(p)}/git`).then((g) => { if (S.project === p) { S.git = g; renderGit(); renderMerge(); } }).catch(() => {});
   setHash();
   renderProjects();
@@ -107,6 +108,7 @@ async function openFile(f) {
   if (S.draft && S.draft.file !== f) hideCommentUI();
   S.file = f;
   S.doc = null;
+  S.viewBaseline = false;
   S.lastCompile = null;
   setHash();
   renderFiles();
@@ -191,6 +193,7 @@ async function loadFile() {
   renderMarks();
   renderOutline();
   renderBaseline();
+  if (S.viewBaseline) { if (d.baseline) return showBaselineText(); S.viewBaseline = false; renderBaseline(); }
   if (pending && !S.autoNoteFix) await autoAcceptNoteRemovals();
   // New changes from Claude: never move the user's cursor; offer to jump there instead.
   if (pending && !fresh && !S.autoNoteFix && d.hash !== prevHash && S.reviewing && S.hunks.length > hadChanges) {
@@ -253,10 +256,23 @@ function renderBaseline() {
   btn.title = bl
     ? (S.showBaseline ? `Hide the changes since “${bl.label}”` : `Show the changes since “${bl.label}”`)
     : 'Compare with a baseline version (e.g. the submitted paper): show every change relative to it';
-  if (!bl || !S.showBaseline) {
+  const bar = $('#baselineBar');
+  bar.classList.toggle('viewing', S.viewBaseline);
+  document.querySelectorAll('#blView button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'base') === S.viewBaseline));
+  if (bl) $('#blViewBase').textContent = bl.label;
+  $('#workspace').classList.toggle('viewing-baseline', S.viewBaseline);
+  if (!bl || (!S.showBaseline && !S.viewBaseline)) {
     ed.setBaseline(null);
     S.blItems = [];
-    $('#baselineBar').hidden = true;
+    bar.hidden = true;
+    markOutlineChanges();
+    return;
+  }
+  if (S.viewBaseline) {
+    ed.setBaseline(null);
+    S.blItems = [];
+    $('#blLabel').textContent = bl.label;
+    bar.hidden = false;
     markOutlineChanges();
     return;
   }
@@ -272,7 +288,7 @@ function renderBaseline() {
   markOutlineChanges();
 }
 function scheduleBaseline() {
-  if (!S.doc || !S.doc.baseline || !S.showBaseline) return;
+  if (!S.doc || !S.doc.baseline || !S.showBaseline || S.viewBaseline) return;
   clearTimeout(S.blT);
   S.blT = setTimeout(renderBaseline, 250);
 }
@@ -311,7 +327,35 @@ $('#blPrev').onclick = () => moveBaselineFocus(-1);
 $('#blNext').onclick = () => moveBaselineFocus(1);
 $('#blHide').onclick = () => setShowBaseline(false);
 $('#blChange').onclick = () => openBaselineDlg();
+// Show the baseline itself (read-only), or go back to the current text.
+async function setViewBaseline(on) {
+  if (on === S.viewBaseline || (on && !(S.doc && S.doc.baseline))) return;
+  if (on) await flushSave();
+  S.viewBaseline = on;
+  S.lastCompile = null;
+  if (on) showBaselineText();
+  else await loadFile();
+  if (isTex() && S.pdfOpen) compile();
+}
+function showBaselineText() {
+  pop.hidden = true;
+  if (!form.hidden) hideCommentUI();
+  ed.setReview(null);
+  ed.setAnnotations([]);
+  ed.setDoc(S.doc.baseline.text);
+  ed.setReadOnly(true);
+  $('#reviewBar').hidden = true;
+  $('#sugBar').hidden = true;
+  $('#sendNotes').hidden = true;
+  renderBaseline();
+  renderOutline();
+}
+$('#blView').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) setViewBaseline(b.dataset.v === 'base');
+});
 function setShowBaseline(on) {
+  if (!on && S.viewBaseline) setViewBaseline(false);
   S.showBaseline = on;
   localStorage.setItem('mds-baseline', on ? '1' : '0');
   renderBaseline();
@@ -431,7 +475,7 @@ $('#editMode').addEventListener('click', (e) => {
   ed.focus();
 });
 function renderMarks() {
-  if (!S.doc) return;
+  if (!S.doc || S.viewBaseline) return;
   const marks = ed.getMarks();
   const sugs = marks.filter((m) => m.type !== 'note').length;
   $('#sugBar').hidden = !sugs || S.reviewing;
@@ -543,6 +587,7 @@ $('#boxPalette').addEventListener('click', (e) => {
   if (!b) return;
   $('#boxPalette').hidden = true;
   if (S.editMode === 'instruct') return toast('Switch to Edit or Suggest to add a box.');
+  if (S.viewBaseline) return toast('This is the baseline (read-only). Switch to “Current” to edit.');
   ed.insertBox(b.dataset.box);
 });
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('#boxWrap')) $('#boxPalette').hidden = true; });
@@ -568,6 +613,7 @@ function anchor(r, text) {
 }
 const isClosed = (r) => r.status === 'done' || r.status === 'read';
 function renderHighlights() {
+  if (S.viewBaseline) return ed.setAnnotations([]);
   if (S.reviewing && !(S.draft && !form.hidden)) return ed.setAnnotations([]);
   const text = ed.getDoc();
   const list = [];
@@ -704,6 +750,8 @@ function onReviewEdit(changes) {
 }
 function onUserEdit(changes) {
   if (!S.doc) return;
+  // The baseline is read-only: undo anything that slipped through (e.g. a hover button on markup in it).
+  if (S.viewBaseline) { setTimeout(() => S.viewBaseline && ed.setDoc(S.doc.baseline.text), 0); return; }
   if (S.reviewing) return onReviewEdit(changes);
   S.dirty = true;
   $('#saveState').textContent = 'Unsaved…';
@@ -868,7 +916,7 @@ let lastMouse = { x: 200, y: 200 };
 const lineOf = (text, idx) => text.slice(0, idx).split('\n').length;
 
 function captureSelection() {
-  if (!S.doc) return null;
+  if (!S.doc || S.viewBaseline) return null;
   const { from, to } = ed.getSelection();
   const text = ed.getDoc();
   if (to - from < 1 || !text.slice(from, to).trim()) return null;
@@ -900,7 +948,7 @@ $('#editorHost').addEventListener('mouseup', (e) => setTimeout(() => {
   if (sel) return showPop(sel, e.clientX, e.clientY);
   // A click inside a suggestion or instruction: offer to change its kind.
   const { from, to } = ed.getSelection();
-  if (from === to && ed.marksAt(from, from).length) return showPop({ start: from, end: from, quote: '' }, e.clientX, e.clientY, true);
+  if (from === to && !S.viewBaseline && ed.marksAt(from, from).length) return showPop({ start: from, end: from, quote: '' }, e.clientX, e.clientY, true);
   pop.hidden = true;
 }, 0));
 pop.addEventListener('click', (e) => {
@@ -966,14 +1014,15 @@ async function compile() {
   $('#compileState').textContent = 'Compiling…';
   $('#compileState').className = 'busy';
   try {
-    const r = await api('POST', `${F()}/compile`);
-    if (S.file !== file) return;
+    const asBaseline = S.viewBaseline;
+    const r = await api('POST', `${F()}/compile${asBaseline ? '?baseline=1' : ''}`);
+    if (S.file !== file || asBaseline !== S.viewBaseline) return;
     S.lastCompile = r;
     const nErr = r.errors.filter((e) => e.kind === 'error').length;
     const nWarn = r.errors.length - nErr;
     $('#compileState').className = r.ok ? 'ok' : 'bad';
     $('#compileState').textContent = r.ok
-      ? `${r.root && r.root !== file ? `${esc(r.root)} · ` : ''}PDF ready · ${(r.ms / 1000).toFixed(1)}s${nWarn ? ` · ${nWarn} warning${nWarn > 1 ? 's' : ''}` : ''}${S.reviewing ? ' · includes unreviewed changes' : ''}`
+      ? `${r.root && r.root !== file ? `${esc(r.root)} · ` : ''}${asBaseline ? `${esc(S.doc.baseline.label)} · ` : ''}PDF ready · ${(r.ms / 1000).toFixed(1)}s${nWarn ? ` · ${nWarn} warning${nWarn > 1 ? 's' : ''}` : ''}${S.reviewing && !asBaseline ? ' · includes unreviewed changes' : ''}`
       : `${r.root && r.root !== file ? `${esc(r.root)} · ` : ''}${nErr || 1} error${nErr > 1 ? 's' : ''}${r.stale ? ' · showing last good PDF' : ''}`;
     $('#compileState').title = r.root && r.root !== file ? `${file} is part of ${r.root}, so ${r.root} was compiled` : '';
     renderTexErrors(r);
@@ -1119,7 +1168,7 @@ $('#requestList').addEventListener('click', async (e) => {
   if (t.dataset.cancelreply) { S.replyTo = null; return renderRequests(); }
   if (t.dataset.sendreply) return sendReply();
   const j = t.closest('[data-jump]');
-  if (j && !S.reviewing) {
+  if (j && !S.reviewing && !S.viewBaseline) {
     const r = S.requests.find((x) => x.id === j.dataset.jump);
     const a = r && anchor(r, ed.getDoc());
     if (!a) return;
@@ -1169,6 +1218,7 @@ const FIG_TYPE = /^image\/(png|jpe?g|gif|webp|svg\+xml)$|^application\/pdf$/;
 const figFiles = (list) => [...(list || [])].filter((f) => FIG_TYPE.test(f.type));
 async function addFigures(files, pos) {
   if (!S.doc) return;
+  if (S.viewBaseline) return toast('This is the baseline (read-only). Switch to “Current” to edit.');
   if (S.reviewing) return toast('Review Claude\'s suggested changes before adding figures.');
   if (S.editMode === 'instruct') return toast('Switch to Edit or Suggest to add figures.');
   const snippets = [];

@@ -70,16 +70,20 @@
     </div>
 
     <div id="baselineBar" hidden>
-      <span class="bl-title">⇆ <b id="blCount">0 changes</b> since <a id="blLabel"></a></span>
-      <button id="blPrev" class="ghost" title="Previous change since the baseline">↑</button>
-      <button id="blNext" class="ghost" title="Next change since the baseline">↓</button>
-      <span class="bl-legend" title="How changes are shown">
+      <span class="seg" id="blView" title="Show your current text, or the baseline itself (read-only)">
+        <button data-v="cur" class="on">Current</button><button data-v="base" id="blViewBase">Baseline</button>
+      </span>
+      <span class="bl-title bl-cmp">⇆ <b id="blCount">0 changes</b> since <a id="blLabel"></a></span>
+      <span class="bl-title bl-ro">Viewing the baseline — read-only</span>
+      <button id="blPrev" class="ghost bl-cmp" title="Previous change since the baseline">↑</button>
+      <button id="blNext" class="ghost bl-cmp" title="Next change since the baseline">↓</button>
+      <span class="bl-legend bl-cmp" title="How changes are shown">
         <span class="lg"><span class="lg-bl">new</span> <span class="lg-bl-del">old</span> since baseline</span>
         <span class="lg"><span class="lg-cl">Claude</span> pending</span>
       </span>
       <div class="spacer"></div>
       <button id="blChange" class="ghost" title="Choose another baseline, or remove it">Baseline…</button>
-      <button id="blHide" class="ghost" title="Hide the comparison (⇆ Baseline in the toolbar shows it again)">Hide</button>
+      <button id="blHide" class="ghost bl-cmp" title="Hide the comparison (⇆ Baseline in the toolbar shows it again)">Hide</button>
     </div>
     <div id="texErrors" hidden></div>
     <div id="workspace"><div id="editorHost"></div><div id="pdfPane" hidden><iframe id="pdfFrame" title="Compiled PDF"></iframe><div id="pdfEmpty">Compile to see the PDF.</div></div></div>

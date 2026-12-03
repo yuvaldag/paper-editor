@@ -290,7 +290,7 @@ async function handleApi(req, res, parts, url) {
         Git.noteEdit(p);
         return send(res, 200, { hash: L.hash(content) });
       }
-      if (rest[2] === 'compile' && m === 'POST') return send(res, 200, await L.compileTex(p, f));
+      if (rest[2] === 'compile' && m === 'POST') return send(res, 200, await L.compileTex(p, f, { baseline: url.searchParams.get('baseline') === '1' }));
       if (rest[2] === 'rename' && m === 'POST') {
         const b = await readBody(req);
         let name = str(b.name).trim();
