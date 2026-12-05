@@ -32,7 +32,7 @@ folder, so no server or account is involved apart from git remotes you choose to
 - **Tracked changes**: Claude's insertions and deletions are shown inline; hover one to accept or reject
   it, or step through them one by one with ✓ Accept / ✕ Reject in the review bar, which shows which change you are on (e.g. 3 / 12) and has ⤒ First to jump back to the first one. With the PDF pane open, the PDF follows to the same place. Claude groups its edits into **logical changes**: an edit made in several places (say, renaming a symbol everywhere) is one change with a label, accepted or rejected as a whole, and 📍 in the review bar steps through its places. If you'd rather not review, tick **auto-accept** above the comments: Claude's edits to that project are then accepted as they arrive (off by default; remembered per project in this browser). Your own typing is saved directly, and Claude's edits arriving while you type never move your cursor (a notice offers to jump to the first change).
 - **Panes**: drag the edge between any two panes (sidebar, editor, PDF, comments) to resize them; double-click an
-  edge for the default size. ◧ and 💬 in the toolbar hide or show the sidebar and the comments pane. Sizes are
+  edge for the default size. ◧ and ◨ in the toolbar (or ⇤ / ⇥ in the panes themselves) hide or show the sidebar and the comments pane. Sizes are
   remembered in this browser.
 - **Files**: + creates a file, double-click renames it, and ✕ (on hover) deletes it. A deleted file goes to the
   project's `.collab/trash/`, and the notice offers Undo.

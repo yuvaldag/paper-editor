@@ -10,7 +10,7 @@
 <body>
 <div id="app">
   <aside id="sidebar">
-    <div class="brand">Paper Editor <button id="remoteBtn" class="ghost" title="Remote access: let a Claude Code session on another computer (e.g. in the cloud) watch your projects">☁ Remote</button></div>
+    <div class="brand"><button id="sideHide" class="ghost icon" title="Hide this pane (◧ in the toolbar shows it again)">⇤</button> Paper Editor <button id="remoteBtn" class="ghost" title="Remote access: let a Claude Code session on another computer (e.g. in the cloud) watch your projects">☁ Remote</button></div>
     <div class="section-title">Projects <button id="newProject" class="icon" title="New project">+</button></div>
     <ul id="projectList" class="nav"></ul>
     <div class="section-title" id="filesTitle">Files <span class="ft-btns"><button id="baselineBtn" class="icon" hidden>⇆</button><button id="newFile" class="icon" title="New file">+</button></span></div>
@@ -50,7 +50,7 @@
       </span>
       <button id="searchBtn" class="ghost" title="Search in this document (⌘F)">🔍</button><button id="smartBtn" class="ghost" title="Smart search: describe what you are looking for, and Claude finds the places">✨ Smart search</button>
       <button id="rawToggle" class="ghost" title="Show the raw source (no rendering)">Show source</button>
-      <button id="commentsToggle" class="ghost pane-btn" title="Show / hide the comments &amp; requests pane">💬</button>
+      <button id="commentsToggle" class="ghost pane-btn" title="Show / hide the comments &amp; requests pane">◨</button>
     </header>
 
     <div id="smartBar" hidden><input id="smartInput" type="text" placeholder="Describe what to find, e.g. “where we claim the work fraction is 1/2”" spellcheck="false" autocomplete="off"><button id="smartGo" class="primary">Search</button><span id="smartStatus"></span><span id="smartNav" hidden><button id="smartPrev" class="ghost" title="Previous result">↑</button><b id="smartPos"></b><button id="smartNext" class="ghost" title="Next result">↓</button></span><span id="smartWhy"></span><button id="smartClose" class="ghost" title="Close (Esc)">✕</button></div>
@@ -106,6 +106,7 @@
   <aside id="comments">
     <div class="section-title">Comments &amp; requests
       <label class="small" title="Accept Claude's edits to this project as they arrive, without reviewing them (off by default)"><input type="checkbox" id="autoAccept"> auto-accept</label><label class="small"><input type="checkbox" id="showDone"> show done</label>
+      <button id="commentsHide" class="ghost icon" title="Hide this pane (◨ in the toolbar shows it again)">⇥</button>
     </div>
     <div id="requestList"></div>
     <div id="askBox">

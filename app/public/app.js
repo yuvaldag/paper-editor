@@ -1761,6 +1761,8 @@ function applyLayout(save = true) {
 }
 $('#sideToggle').onclick = () => { layout.sideOpen = !layout.sideOpen; applyLayout(); };
 $('#commentsToggle').onclick = () => { layout.commentsOpen = !layout.commentsOpen; applyLayout(); };
+$('#sideHide').onclick = () => { layout.sideOpen = false; applyLayout(); };
+$('#commentsHide').onclick = () => { layout.commentsOpen = false; applyLayout(); };
 // Drag a pane's edge; double-click it to go back to the default size.
 function dragResizer(el, onMove, onReset) {
   el.addEventListener('pointerdown', (e) => {

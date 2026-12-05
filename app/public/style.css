@@ -682,3 +682,5 @@ dialog [data-show-src=git] { margin: 2px 0 8px 24px; }
 
 /* PDF only: the PDF takes the whole workspace (also in the narrow, stacked layout) */
 #workspace.with-pdf.pdf-only #pdfPane { top: 0; width: 100%; border: 0; }
+#commentsHide, #sideHide { font-size: 13px; padding: 0 5px; line-height: 18px; color: var(--muted); }
+#commentsHide:hover, #sideHide:hover { color: var(--text); }
