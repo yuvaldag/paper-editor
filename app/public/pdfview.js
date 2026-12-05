@@ -33,9 +33,10 @@ function normalize(text, withMap = false) {
 }
 
 class PdfView {
-  constructor(host, { onDblClick, onSearch } = {}) {
+  constructor(host, { onDblClick, onSearch, onLink } = {}) {
     this.host = host;
     this.onDblClick = onDblClick;
+    this.onLink = onLink; // called after following an internal link: (page, x, y) of its target
     this.onSearch = onSearch; // called when the matches change by themselves (the PDF was reloaded)
     this.query = '';
     this.hits = []; // { p, rects: [{x, y, w, h} as fractions of the page] }
@@ -118,6 +119,7 @@ class PdfView {
     if (old.doc) old.doc.destroy();
     this.doc = doc;
     this.renderVisible();
+    for (const p of pages) this.addLinks(p, doc, id);
     // Keep an open search alive across recompiles, staying near the match the reader was on.
     if (this.query) {
       const n = await this.search(this.query, { keep: true });
@@ -133,6 +135,52 @@ class PdfView {
       e.preventDefault();
       this.onDblClick(p.num, (e.clientX - r.left) / p.scale, (e.clientY - r.top) / p.scale);
     });
+  }
+  // Clickable links: hyperref's internal links (\ref, \cite, the table of contents…) scroll to their target,
+  // web links open in a new tab. Placed in % of the page, so zooming needs no update.
+  async addLinks(p, doc, id) {
+    let annots;
+    try { annots = await p.page.getAnnotations({ intent: 'display' }); } catch { return; }
+    if (id !== this.loadId) return;
+    for (const a of annots) {
+      if (a.subtype !== 'Link' || !a.rect || (!a.url && !a.dest && !a.unsafeUrl)) continue;
+      const [x1, y1, x2, y2] = a.rect;
+      const el = document.createElement('a');
+      el.className = 'pv-link';
+      el.style.left = `${(Math.min(x1, x2) / p.w) * 100}%`;
+      el.style.top = `${((p.h - Math.max(y1, y2)) / p.h) * 100}%`;
+      el.style.width = `${(Math.abs(x2 - x1) / p.w) * 100}%`;
+      el.style.height = `${(Math.abs(y2 - y1) / p.h) * 100}%`;
+      const url = a.url || a.unsafeUrl;
+      if (url) {
+        el.href = url;
+        el.target = '_blank';
+        el.rel = 'noopener noreferrer';
+        el.title = url;
+      } else {
+        el.href = '#';
+        el.title = 'Go to the target of this link';
+        el.addEventListener('click', (e) => { e.preventDefault(); this.goToDest(doc, a.dest); });
+      }
+      el.addEventListener('dblclick', (e) => e.stopPropagation());
+      p.el.appendChild(el);
+    }
+  }
+  async goToDest(doc, dest) {
+    try {
+      const d = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+      if (!Array.isArray(d)) return;
+      const idx = typeof d[0] === 'number' ? d[0] : await doc.getPageIndex(d[0]);
+      const p = this.pages[idx];
+      if (!p) return;
+      // [page, {name: 'XYZ'}, left, top, zoom] | FitH [page, name, top] | FitR [page, name, l, b, r, t] | Fit
+      const kind = d[1] && d[1].name;
+      const top = kind === 'XYZ' ? d[3] : kind === 'FitH' || kind === 'FitBH' ? d[2] : kind === 'FitR' ? d[5] : null;
+      const left = kind === 'XYZ' || kind === 'FitR' ? d[2] : null;
+      const y = top == null ? 0 : Math.max(0, p.h - top);
+      this.show(idx + 1, y, left);
+      if (this.onLink) this.onLink(idx + 1, left == null ? 72 : left + 2, y + 6);
+    } catch {}
   }
   makePage(p, i, inner) {
     p.scale = this.scaleFor(p.w);

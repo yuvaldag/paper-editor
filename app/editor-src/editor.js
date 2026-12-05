@@ -421,6 +421,45 @@ const reviewField = StateField.define({
   provide: (f) => EditorView.decorations.from(f, (v) => (v ? v.deco : Decoration.none)),
 });
 
+// The logical change being reviewed: all its places outlined and numbered, the place shown outlined more strongly.
+// value: { orders: [hunk order], cur: hunk order, n } (orders index the reviewField ranges).
+const setPlaceFocusEffect = StateEffect.define();
+class PlaceBadge extends WidgetType {
+  constructor(k, n, cur) { super(); this.k = k; this.n = n; this.cur = cur; }
+  eq(o) { return o.k === this.k && o.n === this.n && o.cur === this.cur; }
+  toDOM() {
+    const s = document.createElement('span');
+    s.className = 'cm-place-badge' + (this.cur ? ' cur' : '');
+    s.textContent = this.n > 1 ? `${this.k}/${this.n}` : '▸';
+    s.title = this.n > 1 ? `Place ${this.k} of ${this.n} of this change` : 'The change being reviewed';
+    return s;
+  }
+  ignoreEvent() { return true; }
+}
+const placeFocusField = StateField.define({
+  create: () => Decoration.none,
+  update(v, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setReviewEffect)) return Decoration.none;
+      if (e.is(setPlaceFocusEffect)) {
+        const f = e.value, rv = tr.state.field(reviewField, false);
+        if (!f || !rv) return Decoration.none;
+        const d = [];
+        f.orders.forEach((o, k) => {
+          const r = rv.ranges[o];
+          if (!r) return;
+          const cur = o === f.cur;
+          d.push(Decoration.widget({ widget: new PlaceBadge(k + 1, f.orders.length, cur), side: -2 }).range(r[0]));
+          if (r[1] > r[0]) d.push(Decoration.mark({ class: cur ? 'cm-place-cur' : 'cm-place-other' }).range(r[0], r[1]));
+        });
+        return Decoration.set(d, true);
+      }
+    }
+    return tr.docChanged ? v.map(tr.changes) : v;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 // ---------- changes relative to the baseline (a fixed reference version) ----------
 // Drawn differently from Claude's pending changes: no fill, a teal underline for text that is new since the
 // baseline, the baseline's removed text struck through in small grey, and a teal bar in the left margin.
@@ -1661,6 +1700,7 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
         langConf.of(mdLanguage),
         baselineField,
         reviewField,
+        placeFocusField,
         annotationsField,
         previewConf.of(livePreview),
         roConf.of([]),
@@ -1682,7 +1722,7 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
   tip.hidden = true;
   document.body.appendChild(tip);
   let tipTarget = null, hideT = null, swapT = null;
-  const clearHover = () => view.dom.querySelectorAll('.cm-hovered').forEach((x) => x.classList.remove('cm-hovered'));
+  const clearHover = () => view.dom.querySelectorAll('.cm-hovered, .cm-hovered-here').forEach((x) => x.classList.remove('cm-hovered', 'cm-hovered-here'));
   const hideTip = () => { clearTimeout(hideT); clearTimeout(swapT); tip.hidden = true; tipTarget = null; clearHover(); };
   const scheduleHide = () => { clearTimeout(hideT); hideT = setTimeout(hideTip, 350); };
   const BTN = {
@@ -1721,7 +1761,7 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
     clearHover();
     tipTarget = target;
     const info = target.kind === 'hunk' && hunkInfo ? hunkInfo(target.idx) : null;
-    if (target.kind === 'hunk') for (const i of info ? info.ids : [target.idx]) view.dom.querySelectorAll(`[data-h="${i}"]`).forEach((x) => x.classList.add('cm-hovered'));
+    if (target.kind === 'hunk') for (const i of info ? info.ids : [target.idx]) view.dom.querySelectorAll(`[data-h="${i}"]`).forEach((x) => x.classList.add(info && info.n > 1 && i === target.idx ? 'cm-hovered-here' : 'cm-hovered'));
     else if (target.kind === 'base') view.dom.querySelectorAll(`[data-b="${target.idx}"]`).forEach((x) => x.classList.add('cm-bl-hovered'));
     else el.classList.add('cm-hovered');
     tip.innerHTML = target.kind === 'base' ? baseTipHTML(target.idx) : target.kind === 'hunk' ? hunkTipHTML(info) : BTN[target.kind];
@@ -1740,7 +1780,7 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
     const parts = info.n > 1 ? `<span class="parts">place ${info.place} of ${info.n}</span>` : '';
     if (info.n < 2) return `${lbl}<button data-act="accept" class="ok">✓ Accept</button><button data-act="reject" class="no">✕ Reject</button>`;
     // several places: the whole change, or only this place
-    return `${lbl}${parts}<button data-act="accept" class="ok" title="Accept the change in all ${info.n} places">✓ All</button><button data-act="reject" class="no" title="Reject the change in all ${info.n} places">✕ All</button><span class="sep"></span><button data-act="accept-one" class="ok one" title="Accept only this place">✓ Here</button><button data-act="reject-one" class="no one" title="Reject only this place">✕ Here</button>`;
+    return `${lbl}${parts}<button data-act="accept" class="ok" title="Accept the change in all ${info.n} places">✓ All</button><button data-act="reject" class="no" title="Reject the change in all ${info.n} places">✕ All</button><span class="sep"></span><button data-act="accept-one" class="ok one" title="Accept only place ${info.place} (outlined in solid, badge ${info.place}/${info.n})">✓ Only ${info.place}/${info.n}</button><button data-act="reject-one" class="no one" title="Reject only place ${info.place} (outlined in solid, badge ${info.place}/${info.n})">✕ Only ${info.place}/${info.n}</button>`;
   }
   function baseTipHTML(idx) {
     const v = view.state.field(baselineField, false);
@@ -1770,6 +1810,7 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
     view.dispatch({ changes: { from: m.from, to: m.to, insert: keep }, annotations: direct.of(true) });
   });
 
+  let orderOf = new Map(); // hunk index -> its order among the hunks (see setReview)
   const api = {
     view,
     // Section headings for the outline: [{ level, html, pos }]
@@ -1932,9 +1973,11 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
         return [];
       }
       const d = [], ranges = [], positions = [];
+      orderOf = new Map();
       let pos = 0;
       segments.forEach((s, i) => {
         if (s.eq != null) { pos += s.eq.length; return; }
+        orderOf.set(i, positions.length);
         positions.push({ idx: i, pos });
         if (s.del) d.push(Decoration.widget({ widget: new DelWidget(s.del, i), side: -1 }).range(pos));
         if (s.ins && /^\s+$/.test(s.ins)) d.push(Decoration.widget({ widget: new DelWidget(s.ins, i, 'cm-ins cm-ins-ws'), side: -1 }).range(pos));
@@ -1944,6 +1987,12 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
       });
       view.dispatch({ effects: setReviewEffect.of({ deco: Decoration.set(d, true), ranges }) });
       return positions;
+    },
+    // Outline the places of the change being reviewed (hunk indices `ids`, `cur` the one shown); null clears.
+    setFocus(ids, cur) {
+      if (!ids || !view.state.field(reviewField)) return view.dispatch({ effects: setPlaceFocusEffect.of(null) });
+      const orders = ids.map((i) => orderOf.get(i)).filter((o) => o != null);
+      view.dispatch({ effects: setPlaceFocusEffect.of({ orders, cur: orderOf.get(cur) }) });
     },
     // Changes relative to the baseline, in the coordinates of the current document:
     // [{ idx, from, to, del }] — [from, to) is text that is new since the baseline, `del` the baseline text it

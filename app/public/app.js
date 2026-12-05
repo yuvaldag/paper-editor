@@ -212,7 +212,10 @@ async function loadFile() {
     S.hunks = ed.setReview(S.segments);
     buildUnits();
     renderChangePos();
+    const fu = currentChange(); // keep the reviewed change outlined across reloads
+    if (fu) ed.setFocus(fu.idxs, fu.idxs[Math.min(S.unitPlace, fu.idxs.length - 1)]);
   } else {
+    $('#placesList').hidden = true;
     S.segments = null;
     S.hunks = [];
     S.units = [];
@@ -388,7 +391,7 @@ function showBaselineText() {
   ed.setAnnotations([]);
   ed.setDoc(S.doc.baseline.text);
   ed.setReadOnly(true);
-  $('#reviewBar').hidden = true;
+  $('#reviewBar').hidden = true; $('#placesList').hidden = true;
   $('#sugBar').hidden = true;
   $('#sendNotes').hidden = true;
   renderBaseline();
@@ -566,7 +569,7 @@ function renderEmpty() {
     $('#crumb').textContent = '';
     $('#watchBadge').hidden = true;
     $('#fileList').innerHTML = '';
-    $('#reviewBar').hidden = true;
+    $('#reviewBar').hidden = true; $('#placesList').hidden = true;
     $('#baselineBar').hidden = true;
     $('#baselineBtn').hidden = true;
     $('#outlineBox').hidden = true;
@@ -795,7 +798,7 @@ function onReviewEdit(changes) {
   S.reviewDirty = true;
   S.dirty = true;
   setTimeout(() => {
-    if (base === current) { S.reviewing = false; ed.setReview(null); $('#reviewBar').hidden = true; }
+    if (base === current) { S.reviewing = false; ed.setReview(null); $('#reviewBar').hidden = true; $('#placesList').hidden = true; }
     else { S.hunks = ed.setReview(S.segments); buildUnits(); renderChangePos(); }
     renderMarks();
     scheduleBaseline();
@@ -967,6 +970,7 @@ function focusChange(u, place = 0) {
   S.unitPlace = place;
   renderChangePos();
   const pos = u.places[place], idx = u.idxs[place];
+  ed.setFocus(u.idxs, idx); // outline and number every place of the change, the shown one strongest
   ed.scrollTo(pos);
   if (isTex() && S.pdfOpen && !S.viewBaseline) showLineInPdf(ed.view.state.doc.lineAt(Math.min(pos, ed.view.state.doc.length)).number, { quiet: true });
   setTimeout(() => {
@@ -983,6 +987,30 @@ async function resolveCurrent(accept) {
   if (!u) return S.units.length && focusChange(S.units[0]); // first press: show which change is next
   await resolveHunk(u.idxs[0], accept);
 }
+// What a change made in several places consists of: one row per place (line, removed → added text); click a row
+// to show that place. Shown under the review bar while such a change is highlighted.
+function renderPlacesList(u) {
+  const box = $('#placesList');
+  if (!u || u.places.length < 2 || !S.segments) { box.hidden = true; box.innerHTML = ''; return; }
+  const short = (t) => { t = t.replace(/\s+/g, ' ').trim(); return t.length > 70 ? t.slice(0, 70) + '…' : t; };
+  box.innerHTML = `<div class="pl-title">“${esc(u.label || 'This change')}” — ${u.places.length} places (accept / reject all applies to every one of them):</div>` + u.idxs.map((i, k) => {
+    const sg = S.segments[i] || {}, line = ed.view.state.doc.lineAt(Math.min(u.places[k], ed.view.state.doc.length)).number;
+    const del = sg.del && sg.del.trim() ? `<del>${esc(short(sg.del))}</del>` : '';
+    const ins = sg.ins && sg.ins.trim() ? `<ins>${esc(short(sg.ins))}</ins>` : '';
+    // a few words around the place, so places with the same edit can be told apart
+    const cur = S.doc.current, at = u.places[k], end = at + (sg.ins || '').length;
+    let before = cur.slice(Math.max(0, at - 30), at).replace(/\s+/g, ' ');
+    if (at > 30) before = before.replace(/^\S*\s/, ''); // drop a cut-off first word
+    let after = cur.slice(end, end + 30).replace(/\s+/g, ' ');
+    if (end + 30 < cur.length) after = after.replace(/\s\S*$/, '');
+    return `<button data-k="${k}" class="${k === S.unitPlace ? 'cur' : ''}"><span class="pl-k">${k + 1}/${u.places.length}</span><span class="pl-line">line ${line}</span><span class="pl-ctx">…${esc(before)}${del}${ins}${esc(after)}…</span></button>`;
+  }).join('');
+  box.hidden = false;
+}
+$('#placesList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-k]'), u = currentChange();
+  if (b && u) focusChange(u, +b.dataset.k);
+});
 // Accept / reject only the place of the change that is shown (the other places stay to review).
 async function resolvePlace(accept) {
   const u = currentChange();
@@ -990,6 +1018,7 @@ async function resolvePlace(accept) {
   await resolveHunk(u.idxs[S.unitPlace] ?? u.idxs[0], accept, { one: true });
 }
 $('#acceptPlace').onclick = () => resolvePlace(true);
+$('#acceptPlace').onmouseenter = $('#rejectPlace').onmouseenter = () => { const u = currentChange(); if (u) $('#acceptPlace').title = $('#rejectPlace').title = `Only place ${S.unitPlace + 1} of ${u.places.length} (solid outline)`; };
 $('#rejectPlace').onclick = () => resolvePlace(false);
 // The places of one logical change, one after the other.
 $('#changePlaces').onclick = () => {
@@ -1020,6 +1049,7 @@ function renderChangePos() {
   pl.hidden = !u || u.places.length < 2;
   $('#placeBtns').hidden = pl.hidden;
   if (u) pl.textContent = `📍 place ${S.unitPlace + 1} of ${u.places.length} ›`;
+  renderPlacesList(u);
 }
 
 // ---------------- comments on selected text ----------------
@@ -1166,7 +1196,7 @@ const viewerReady = new Promise((resolve) => {
 });
 async function viewer() {
   await viewerReady;
-  if (!S.pv) S.pv = PdfView.create($('#pdfView'), { onDblClick: pdfToSource, onSearch: showPdfFindCount });
+  if (!S.pv) S.pv = PdfView.create($('#pdfView'), { onDblClick: pdfToSource, onSearch: showPdfFindCount, onLink: followPdfLink });
   return S.pv;
 }
 async function showPdf(url) {
@@ -1178,12 +1208,16 @@ async function showPdf(url) {
 }
 const synctexUrl = (q) => `${P()}/synctex?pdf=${enc(S.lastCompile.pdf)}&${new URLSearchParams(q)}`;
 // Double-click in the PDF: open the file at that line (in the baseline PDF: the baseline's text).
-async function pdfToSource(page, x, y) {
+// A link in the PDF was followed: with the text shown too, move the text to the same place (quietly).
+function followPdfLink(page, x, y) {
+  if (!S.pdfOnly && isTex()) pdfToSource(page, x, y, { quiet: true });
+}
+async function pdfToSource(page, x, y, { quiet = false } = {}) {
   if (!S.lastCompile || !S.lastCompile.pdf) return;
   if (S.pdfOnly) setViewMode('both'); // show the text to jump to
   let r;
   try { r = await api('GET', synctexUrl({ page, x: x.toFixed(2), y: y.toFixed(2) })); }
-  catch (e) { return toast(e.status === 404 ? 'No text found at that spot.' : e.message); }
+  catch (e) { return quiet || toast(e.status === 404 ? 'No text found at that spot.' : e.message); }
   const keep = S.lastCompile;
   if (r.file !== S.file) {
     await openFile(r.file, { compileNow: false });

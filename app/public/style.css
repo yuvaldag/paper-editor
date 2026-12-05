@@ -689,3 +689,22 @@ dialog [data-show-src=git] { margin: 2px 0 8px 24px; }
 .cm-hovertip .sep { display: inline-block; width: 1px; height: 16px; background: currentColor; opacity: .25; margin: 0 4px; vertical-align: middle; }
 .cm-hovertip button.one { opacity: .9; }
 #placeBtns button { font-size: 12px; }
+/* the change being reviewed: every place outlined and numbered, the shown place solid */
+.cm-place-other { outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: 2px; }
+.cm-place-cur { outline: 3px solid var(--accent); outline-offset: 1px; border-radius: 2px; box-shadow: 0 0 0 5px var(--accent-soft); }
+.cm-hovered-here { outline: 3px solid var(--accent) !important; outline-offset: 1px; }
+.cm-place-badge { display: inline-block; font: 600 10px/1.5 system-ui, sans-serif; padding: 0 4px; margin-right: 2px; border-radius: 6px; vertical-align: 2px; color: var(--accent); border: 1px dashed var(--accent); background: var(--panel); }
+.cm-place-badge.cur { color: #fff; background: var(--accent); border-style: solid; }
+#placesList { display: flex; flex-direction: column; gap: 2px; padding: 6px 14px 8px; max-height: 150px; overflow: auto; font-size: 12.5px; background: #fff7ed; border-bottom: 1px solid #fed7aa; }
+@media (prefers-color-scheme: dark) { #placesList { background: #2d2010; border-color: #5b3a12; } }
+#placesList .pl-title { font-weight: 600; margin-bottom: 2px; }
+#placesList button { display: flex; gap: 8px; align-items: baseline; text-align: left; border: 1px solid transparent; background: none; color: inherit; font: inherit; padding: 2px 6px; border-radius: 5px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+#placesList button:hover { border-color: var(--border); }
+#placesList button.cur { border-color: var(--accent); background: var(--accent-soft); }
+#placesList .pl-k { font-weight: 700; min-width: 2.6em; }
+#placesList .pl-line { opacity: .7; min-width: 4.5em; }
+#placesList del { color: #dc2626; text-decoration: line-through; overflow: hidden; text-overflow: ellipsis; }
+#placesList ins { color: #16a34a; text-decoration: none; overflow: hidden; text-overflow: ellipsis; }
+.pv-link { position: absolute; display: block; z-index: 2; cursor: pointer; border-radius: 2px; }
+.pv-link:hover { background: rgba(37, 99, 235, .14); box-shadow: 0 0 0 1px rgba(37, 99, 235, .45); }
+#placesList .pl-ctx { overflow: hidden; text-overflow: ellipsis; opacity: .95; } #placesList .pl-ctx del { margin: 0 1px; } #placesList .pl-ctx ins { font-weight: 600; margin: 0 1px; }
