@@ -175,10 +175,20 @@ async function refreshState() {
     if (isTex() && S.pdfOpen && !S.lastCompile) compile();
     return;
   }
-  if ((f.hash !== S.doc.hash || f.baseHash !== S.doc.baseHash || (f.groupsHash && f.groupsHash !== S.doc.groupsHash)) && !S.dirty && !S.saving) await loadFile();
+  const changed = f.hash !== S.doc.hash || f.baseHash !== S.doc.baseHash || (f.groupsHash && f.groupsHash !== S.doc.groupsHash);
+  // While Claude is still working on requests, hold its edits back: they would keep changing under the user's
+  // eyes. They are shown once it has finished (or with "Show now"). Accept / reject from elsewhere (the accepted
+  // text changed) is shown right away.
+  const held = changed && claudeBusy() && f.baseHash === S.doc.baseHash && !S.showHeld;
+  if (held !== !!S.held) { S.held = held; $('#heldBar').hidden = !held; }
+  if (changed && !held && !S.dirty && !S.saving) await loadFile();
+  if (!claudeBusy()) S.showHeld = false;
   else if ((f.baselineHash || null) !== (S.doc.baselineHash || null)) await reloadBaseline();
 }
 
+// Claude is working on requests from the app (a crashed chat stops counting after the watcher's time limit).
+const claudeBusy = () => !!(S.watch && S.watch.state === 'working' && (S.requests || []).some((r) => r.status === 'in_progress'));
+$('#heldShow').onclick = () => { S.showHeld = true; S.held = false; $('#heldBar').hidden = true; loadFile(); };
 async function loadFile() {
   if (!S.file) return;
   const d = await api('GET', F());

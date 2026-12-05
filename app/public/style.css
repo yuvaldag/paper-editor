@@ -684,3 +684,5 @@ dialog [data-show-src=git] { margin: 2px 0 8px 24px; }
 #workspace.with-pdf.pdf-only #pdfPane { top: 0; width: 100%; border: 0; }
 #commentsHide, #sideHide { font-size: 13px; padding: 0 5px; line-height: 18px; color: var(--muted); }
 #commentsHide:hover, #sideHide:hover { color: var(--text); }
+#heldBar { display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-size: 13px; background: #f5f3ff; color: #4c1d95; border-bottom: 1px solid #ddd6fe; }
+@media (prefers-color-scheme: dark) { #heldBar { background: #241a3a; color: #c4b5fd; border-color: #3b2a63; } }
