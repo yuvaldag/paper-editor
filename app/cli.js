@@ -272,7 +272,10 @@ async function remoteMain(conf, cmd, args) {
       console.log(`REMOTE MODE — you are connected to the user's paper editor through a tunnel. Your copies of the
 project's files are in ${pulled.dir}/ (${pulled.files.map((f) => f.name).join(', ')}); read and edit them there,
 never anything else. Your edits are uploaded automatically when you run group, compile, done, message or results
-(or upload them yourself with: ${CLI} push ${q(p)}). They appear in the user's editor as tracked changes.`);
+(or upload them yourself with: ${CLI} push ${q(p)}). They appear in the user's editor as tracked changes.
+If a later watch is stopped from outside (a time limit, the session pausing) instead of ending with requests, do
+not relaunch it on your own: tell the user in one line that remote watching stopped and that they can message
+you to resume, and end your turn.`);
       return;
     }
     case 'pull': {

@@ -48,6 +48,11 @@ those. Your edits are uploaded when you run `group`, `compile`, `done`, `message
 `node app/cli.js push "X"`; `pull` downloads the latest text. The watch output says all of this again.
 If a command says the editor can't be reached or the token is refused, ask the user for the current address and
 token (they change each time remote access is restarted) instead of retrying in a loop.
+In a cloud session the background `watch` can be stopped from outside (time limits on background commands, the
+session pausing when idle). If `watch` ends without printing requests, killed or timed out, do NOT relaunch it on
+your own: tell the user in one line that remote watching stopped and that they can message you to resume, then
+end your turn. When the user messages you, run `watch` again (it uploads your edits and downloads the latest
+text first).
 
 ## Boxes in markdown
 To put content in a colored box (definitions, algorithms, theorems, remarks), use a fenced block —

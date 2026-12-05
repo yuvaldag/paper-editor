@@ -1694,7 +1694,8 @@ Read paper-editor/CLAUDE.md for the protocol. Connect to my editor once with:
   node paper-editor/app/cli.js connect ${st.url} ${st.token}
 then watch the project (run it in the background, as CLAUDE.md says):
   node paper-editor/app/cli.js watch "${proj}"
-Edit only the copies of the project's files that the watch output points to; your edits reach me as tracked changes.`;
+Edit only the copies of the project's files that the watch output points to; your edits reach me as tracked changes.
+If the watch command gets stopped (time limits, the session pausing), don't restart it on your own: tell me, and I'll message you when I need you.`;
 }
 function renderRemote() {
   const st = remoteSt || {};
