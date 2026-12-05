@@ -25,17 +25,23 @@ and end your turn. Do NOT poll, sleep, or read its output file while it runs.
 
 When it exits you are woken with its output, which lists each request (id, file, selected
 text with context, comment) and the steps:
-1. Read the file, then edit the `.md` / `.tex` file(s) directly with the Edit tool. Keep LaTeX files compilable. Keep edits focused
-   on what was asked. The app shows your edits to the user as tracked changes to accept/reject.
+1. Work in the DRAFT: the watch output gives a draft folder (`projects/X/.collab/draft/`) with a copy of every
+   document. Read and edit those copies with the Edit tool, never the files in the project folder itself (the
+   user would see every intermediate state). Keep LaTeX compilable and edits focused on what was asked. When the
+   last request of the batch is marked done, the whole draft is applied to the real files at once and the user
+   sees it as tracked changes to accept/reject. (Edits the user asks for directly in this chat, outside the app,
+   go straight to the real files as usual.)
    Questions (a comment or request that asks something rather than asking for a change): answer in the
    done-note with `--answer`, and don't edit: `node app/cli.js done "X" <id> --answer "the answer"`.
-   After editing a `.tex` file run `node app/cli.js compile "X" file.tex` and fix any errors you introduced.
+   After editing a `.tex` file run `node app/cli.js compile "X" file.tex` (it compiles the draft) and fix any
+   errors you introduced.
 2. Group your edits into logical changes; the user accepts or rejects each one as a unit. One change spread over
    several places (a renamed symbol, a definition and its uses) is one group; unrelated edits are separate groups.
    After each logical change: `node app/cli.js group "X" <file> "short label" --lines 120-125,300` (lines of the
-   file as it is now; without `--lines` it takes all your changes not yet grouped). Anything still ungrouped at
+   draft copy as it is now; without `--lines` it takes your edits since the previous group). Anything still ungrouped at
    `done` becomes one change named after the request.
-3. `node app/cli.js done "X" <id> "short note of what you changed"` for each request.
+3. `node app/cli.js done "X" <id> "short note of what you changed"` for each request, after finishing all edits
+   (the last one publishes the draft).
 4. Relaunch `node app/cli.js watch "X"` in the background. Always do this, so the project stays watched.
 
 If the watcher prints that another watcher took over, stop — another chat is watching.

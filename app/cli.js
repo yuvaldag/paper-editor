@@ -103,8 +103,11 @@ function fmtRequest(r, i, p) {
 
 function printWork(p, reqs) {
   const dir = L.projDir(p);
+  const draft = L.startDraft(p);
   console.log(`Project ${q(p)} has ${reqs.length} new request(s) from the Paper Editor app.`);
-  console.log(`Project folder: ${dir}\n`);
+  console.log(`Project folder: ${dir}`);
+  console.log(`DRAFT FOLDER (edit the files here, not in the project folder): ${draft.dir}
+  ${L.listFiles(p).map((f) => path.join(draft.dir, f)).join('\n  ')}${draft.kept ? '\n  (it still holds your unpublished edits from before; they are published together with this batch)' : ''}\n`);
   reqs.forEach((r, i) => console.log(fmtRequest(r, i, p) + '\n'));
   if (reqs.some((r) => r.type === 'merge'))
     console.log(`GIT MERGE CONFLICT — how to resolve it:
@@ -124,23 +127,27 @@ Carry out each one, then delete that {>>…<<} note from the file (its removal i
 them with the results command shown above (exact short quotes, in reading order). Do not edit any file for these.
 `);
   console.log(`How to handle them:
-1. Edit the .md / .tex file(s) in the project folder directly (read them first). Make focused edits; for a comment,
-   change the selected text / its surroundings as the comment asks. Never edit anything inside .collab/.
-   The user sees your edits as tracked changes (insertions/deletions) and accepts or rejects them in the app.
+1. Edit the DRAFT copies listed above, never the files in the project folder itself (read the draft copy first;
+   it is identical to the file when the batch starts). Make focused edits; for a comment, change the selected
+   text / its surroundings as the comment asks. Apart from the draft folder, never touch anything inside .collab/.
+   The user sees nothing while you work: when you mark the last request of this batch done, all your edits are
+   applied to the real files at once and appear in the app as tracked changes to accept or reject.
    If a comment or request is only a question, don't edit: answer it in the done-note and add --answer
    (the app then shows it as a question with its answer):  ${CLI} done ${q(p)} <id> --answer "the answer"
    Markup in the files: {++text++} / {--text--} are the USER's own suggested insertions / deletions and
    {>>text<<} are the user's instructions. Keep {++ ++}/{-- --} marks intact (don't accept, reject or
    rewrite them) unless asked to; edit around them.
-   After editing a .tex file, check it still compiles:  ${CLI} compile ${q(p)} <file.tex>  (fix errors you caused).
+   After editing a .tex file, check it still compiles:  ${CLI} compile ${q(p)} <file.tex>  (it compiles your
+   draft; fix errors you caused).
 2. Group your edits into logical changes. The user accepts or rejects each logical change as one unit, so one
    change that touches several places (renaming a symbol, a definition and its uses, a moved paragraph) must
    be one group, and unrelated edits must be separate groups. After making one logical change, run
      ${CLI} group ${q(p)} <file> "short label of the change" --lines 120-125,300-302
-   with the line ranges (in the file as it is now) that this change touched. Without --lines it takes all your
+   with the line ranges (in the draft copy as it is now) that this change touched. Without --lines it takes all your
    changes that are not in a group yet, so the simplest way is: edit one logical change, group it, edit the next,
    group it, and so on. Whatever is still ungrouped when you run done becomes one change named after the request.
-3. Mark each request handled with a short note that is shown to the user under the comment:
+3. Mark each request handled with a short note that is shown to the user under the comment (the last done of
+   the batch publishes your draft, so finish all your edits first):
    ${CLI} done ${q(p)} <id> "what you changed"
    To tell the user something unprompted (a question, a heads-up, a suggestion), send a message:
    ${CLI} message ${q(p)} "text" [--file f.md] [--quote "exact text in the file"]
@@ -256,7 +263,7 @@ async function rpull(conf, p) {
 const rfix = (text, server, p) => {
   let t = String(text || '');
   if (server.cli) t = t.split(server.cli).join(__filename);
-  if (server.projDir) t = t.split(server.projDir).join(mirrorDir(p));
+  if (server.projDir) t = t.split(path.join(server.projDir, '.collab', 'draft')).join(mirrorDir(p)).split(server.projDir).join(mirrorDir(p));
   return t;
 };
 async function remoteMain(conf, cmd, args) {
@@ -272,7 +279,8 @@ async function remoteMain(conf, cmd, args) {
       console.log(`REMOTE MODE — you are connected to the user's paper editor through a tunnel. Your copies of the
 project's files are in ${pulled.dir}/ (${pulled.files.map((f) => f.name).join(', ')}); read and edit them there,
 never anything else. Your edits are uploaded automatically when you run group, compile, done, message or results
-(or upload them yourself with: ${CLI} push ${q(p)}). They appear in the user's editor as tracked changes.
+(or upload them yourself with: ${CLI} push ${q(p)}). They go into a draft on the user's side; the user sees
+them, as tracked changes, only after the last done of the batch.
 If a later watch is stopped from outside (a time limit, the session pausing) instead of ending with requests, do
 not relaunch it on your own: tell the user in one line that remote watching stopped and that they can message
 you to resume, and end your turn.`);
@@ -404,11 +412,15 @@ From now on the commands of this CLI work remotely. Next: run with run_in_backgr
         r.reply = note.join(' ').trim();
         if (isAnswer) r.answer = true;
         // Changes not yet put in a group become one logical change, named after this request.
+        const label = r.reply || r.text || r.type;
         if (!isAnswer) {
-          const label = r.reply || r.text || r.type;
-          for (const f of L.listFiles(p)) {
-            const n = L.groupChanges(p, f, { label, request: id });
-            if (n) console.log(`Grouped ${n} remaining change${n > 1 ? 's' : ''} in ${f} as one change: ${q(label.slice(0, 80))}`);
+          if (L.hasDraft(p)) {
+            for (const f of L.draftChanged(p)) L.draftCheckpoint(p, f, { label, request: id });
+          } else {
+            for (const f of L.listFiles(p)) {
+              const n = L.groupChanges(p, f, { label, request: id });
+              if (n) console.log(`Grouped ${n} remaining change${n > 1 ? 's' : ''} in ${f} as one change: ${q(label.slice(0, 80))}`);
+            }
           }
         }
         r.doneAt = Date.now();
@@ -416,8 +428,17 @@ From now on the commands of this CLI work remotely. Next: run with run_in_backgr
         console.log(`Marked ${id} done.`);
       }
       const left = L.listRequests(p).filter((x) => x.status === 'in_progress');
-      if (left.length) console.log(`Still in progress: ${left.map((x) => x.id).join(', ')}`);
-      else console.log(`All done. Relaunch the watcher with run_in_background: ${CLI} watch ${q(p)}`);
+      if (left.length) console.log(`Still in progress: ${left.map((x) => x.id).join(', ')} (your draft is published when the last one is done).`);
+      else {
+        // The batch is finished: apply the draft to the user's files in one go.
+        if (L.hasDraft(p)) {
+          const res = L.publishDraft(p, { label: (r && (r.reply || r.text)) || 'Claude\u2019s edits', request: id });
+          for (const x of res)
+            console.log(`Published your edits to ${x.file}: ${x.changes} change${x.changes === 1 ? '' : 's'} for the user to review.${x.conflicts ? ` ${x.conflicts} of them clashed with what the user typed meanwhile and were dropped; check ${x.file} and tell the user (message command) if something is missing.` : ''}`);
+          if (!res.length) console.log('Your draft had no edits; nothing to publish.');
+        }
+        console.log(`All done. Relaunch the watcher with run_in_background: ${CLI} watch ${q(p)}`);
+      }
       break;
     }
     case 'group': {
@@ -430,6 +451,11 @@ From now on the commands of this CLI work remotely. Next: run with run_in_backgr
       const [p, f, label] = pos;
       if (!p || !f || !label) die('Usage: group <project> <file> "label" [--lines 12-30,85]');
       L.requireProject(p);
+      if (L.hasDraft(p)) {
+        const n = L.draftCheckpoint(p, L.checkFile(f), { label, lines: opts.lines || null });
+        console.log(n ? `Noted ${opts.lines ? `lines ${opts.lines}` : 'your edits since the last group'} of the draft of ${f} as one change: ${q(label)}.` : `No new edits in the draft of ${f} since the last group.`);
+        break;
+      }
       const n = L.groupChanges(p, L.checkFile(f), { label, lines: opts.lines || null });
       console.log(n ? `Grouped ${n} change${n > 1 ? 's' : ''} as ${q(label)}.` : `No pending changes ${opts.lines ? `on lines ${opts.lines}` : 'outside groups'} in ${f}.`);
       break;
@@ -515,7 +541,10 @@ From now on the commands of this CLI work remotely. Next: run with run_in_backgr
       const [p, f] = args.filter((a) => !a.startsWith('--'));
       if (!p || !f) die('Usage: compile <project> <file.tex> [--baseline | --diff]');
       L.requireProject(p);
-      const r = await L.compileTex(p, f, { variant, force: true });
+      // while drafting, compile the draft (into build/draft/, so the user's PDF is not touched)
+      const draft = variant === 'clean' && L.hasDraft(p);
+      const r = await L.compileTex(p, f, { variant: draft ? 'draft' : variant, force: true });
+      if (draft) console.log('Compiling your draft.');
       if (r.root && r.root !== f) console.log(`${f} is part of ${r.root} — compiling ${r.root}.`);
       if (r.ok) console.log(`Compiled OK with ${r.compiler} in ${(r.ms / 1000).toFixed(1)}s -> ${r.pdfPath}`);
       else console.log(`Compilation FAILED${r.compiler ? ` (${r.compiler})` : ''}.`);

@@ -29,7 +29,7 @@ folder, so no server or account is involved apart from git remotes you choose to
 - **Three editing modes**: *Edit* (direct), *Suggest* (your additions in blue, removals in orange, each
   with accept/reject) and *Instruct* (purple notes in the text that you send to Claude, all at once or one at a time from the note's hover bar). Select text, or
   click inside a note or suggestion, to change it into plain text, a suggestion or an instruction.
-- **Tracked changes**: while a chat is still working on your requests its edits are held back (a bar says so; *Show now* shows them early), so they appear once it has finished. Claude's insertions and deletions are shown inline; hover one to accept or reject
+- **Tracked changes**: a chat never edits your files while it works. It edits a draft copy (`.collab/draft/`), and when it marks the last request of a batch done, the draft is merged into your files in one go (keeping anything you typed meanwhile), so its changes arrive once, already grouped. Claude's insertions and deletions are shown inline; hover one to accept or reject
   it, or step through them one by one with ✓ Accept / ✕ Reject in the review bar, which shows which change you are on (e.g. 3 / 12) and has ⤒ First to jump back to the first one. With the PDF pane open, the PDF follows to the same place. Claude groups its edits into **logical changes**: an edit made in several places (say, renaming a symbol everywhere) is one change with a label, accepted or rejected as a whole, and 📍 in the review bar steps through its places. If you'd rather not review, tick **auto-accept** above the comments: Claude's edits to that project are then accepted as they arrive (off by default; remembered per project in this browser). Your own typing is saved directly, and Claude's edits arriving while you type never move your cursor (a notice offers to jump to the first change).
 - **Panes**: drag the edge between any two panes (sidebar, editor, PDF, comments) to resize them; double-click an
   edge for the default size. ◧ and ◨ in the toolbar (or ⇤ / ⇥ in the panes themselves) hide or show the sidebar and the comments pane. Sizes are
@@ -102,6 +102,7 @@ projects/<project>/
   .collab/base/<file>      last accepted text; the diff against it is shown as tracked changes
   .collab/requests/*.json  comments, requests and messages
   .collab/groups.json      Claude's edits grouped into logical changes
+  .collab/draft/           the copy a chat edits while it works; applied to the documents when it is done
   .collab/watcher.json     heartbeat of the watching chat
   .collab/git.json         sync settings and merge state
 ```

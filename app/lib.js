@@ -210,23 +210,135 @@ function parseLines(spec) {
 // Put Claude's pending changes into one labelled group. With `lines`, the changes touching those lines of the
 // current file (taken out of any group they were in); without, every change not yet in a group.
 // Returns the number of changes grouped. Also drops groups whose changes were all accepted or rejected.
-function groupChanges(p, f, { label, lines = null, request = null }) {
+function groupChanges(p, f, opts) {
   const d = readDoc(p, f);
-  const segments = MDDiff.buildSegments(d.base, d.current);
+  const r = groupText(d.base, d.current, readGroups(p, f), opts);
+  saveGroups(p, f, r.groups);
+  return r.n;
+}
+// The same on given texts: returns { groups, n }.
+function groupText(base, current, groups, { label, lines = null, request = null }) {
+  const segments = MDDiff.buildSegments(base, current);
   const sigs = MDDiff.hunkSigs(segments);
-  let groups = readGroups(p, f);
   const owner = MDDiff.matchGroups(segments, groups);
   // keep only the signatures that still match a pending change
   groups = groups.map((g) => ({ ...g, hunks: sigs.filter((h) => owner.get(h.idx) === g.id).map(strip) })).filter((g) => g.hunks.length);
-  const ranges = lines ? parseLines(lines) : null;
+  const ranges = lines ? (typeof lines === 'string' ? parseLines(lines) : lines) : null;
   const pick = sigs.filter((h) => (ranges ? ranges.some(([a, b]) => h.line <= b && h.endLine >= a) : !owner.has(h.idx)));
   if (pick.length) {
     const taken = new Set(pick.map((h) => h.idx));
     groups = groups.map((g) => ({ ...g, hunks: sigs.filter((h) => owner.get(h.idx) === g.id && !taken.has(h.idx)).map(strip) })).filter((g) => g.hunks.length);
     groups.push({ id: newId(), label: String(label || 'Change').slice(0, 200), request, at: Date.now(), hunks: pick.map(strip) });
   }
-  saveGroups(p, f, groups);
-  return pick.length;
+  return { groups, n: pick.length };
+}
+
+// ---------- drafts: Claude edits a copy, and the user's files change only once, when it has finished ----------
+// .collab/draft/<file>          the copies Claude edits
+// .collab/draft/.start/<file>   the text each copy started from (the merge ancestor)
+// .collab/draft/meta.json       { created, checkpoints: [{ file, label, lines, text }] } — one per `group` call
+//                               (and per finished request): the copy's text at that moment, so that publishing can
+//                               rebuild Claude's edits as the separate logical changes it declared.
+const draftDir = (p) => path.join(collabDir(p), 'draft');
+const draftFile = (p, f) => path.join(draftDir(p), checkFile(f));
+const draftStart = (p, f) => path.join(draftDir(p), '.start', checkFile(f));
+const draftMetaFile = (p) => path.join(draftDir(p), 'meta.json');
+const hasDraft = (p) => fs.existsSync(draftMetaFile(p));
+function draftChanged(p) {
+  if (!hasDraft(p)) return [];
+  return listFiles(p).filter((f) => {
+    const t = readText(draftFile(p, f)), st = readText(draftStart(p, f));
+    return t != null && st != null && t !== st;
+  });
+}
+// Start a draft (copies of the documents as they are now). An unpublished draft with edits is kept; one without
+// edits is refreshed so that it has the user's latest text.
+function startDraft(p) {
+  if (hasDraft(p) && draftChanged(p).length) return { dir: draftDir(p), kept: true };
+  fs.rmSync(draftDir(p), { recursive: true, force: true });
+  for (const f of listFiles(p)) {
+    const t = readDoc(p, f).current;
+    atomicWrite(draftFile(p, f), t);
+    atomicWrite(draftStart(p, f), t);
+  }
+  atomicWrite(draftMetaFile(p), JSON.stringify({ created: Date.now(), checkpoints: [] }));
+  return { dir: draftDir(p), kept: false };
+}
+// Text of a document for Claude: its draft copy while there is one.
+function draftText(p, f) {
+  return hasDraft(p) ? readText(draftFile(p, f)) ?? readDoc(p, f).current : readDoc(p, f).current;
+}
+// A remote chat uploads its copy (`text`, edited from `pulled`): merge it into the draft.
+function draftPush(p, f, pulled, text) {
+  if (!hasDraft(p)) startDraft(p);
+  if (!listFiles(p).includes(f)) throw httpErr(404, `No file "${f}" in ${p} (only existing files can be changed)`);
+  const cur = readText(draftFile(p, f)) ?? readDoc(p, f).current;
+  if (readText(draftStart(p, f)) == null) atomicWrite(draftStart(p, f), readDoc(p, f).current);
+  const r = MDDiff.merge3(pulled, text, cur);
+  atomicWrite(draftFile(p, f), r.text);
+  return r;
+}
+// `group` while drafting: remember the copy's text now, as the end of one logical change.
+function draftCheckpoint(p, f, { label, lines = null, request = null }) {
+  const meta = readJSON(draftMetaFile(p), { checkpoints: [] });
+  const text = readText(draftFile(p, f));
+  if (text == null) throw httpErr(404, `No draft copy of "${f}"`);
+  const prev = [...meta.checkpoints].reverse().find((c) => c.file === f);
+  const from = prev ? prev.text : readText(draftStart(p, f));
+  if (!lines && text === from) return 0; // nothing new since the last group
+  if (lines) parseLines(lines); // validate now
+  meta.checkpoints.push({ file: f, label: String(label || 'Change').slice(0, 200), lines, request, text });
+  atomicWrite(draftMetaFile(p), JSON.stringify(meta));
+  const segs = MDDiff.buildSegments(from, text).filter((x) => x.eq == null);
+  return lines ? 1 : segs.length;
+}
+// Line numbers of text `a` -> the same lines in text `b` (b = a plus other edits).
+function mapLines(a, b, ranges) {
+  const segs = MDDiff.buildSegments(a, b);
+  const startsA = [0];
+  for (let i = 0; i < a.length; i++) if (a[i] === '\n') startsA.push(i + 1);
+  const mapPos = (p) => {
+    let x = 0, y = 0;
+    for (const s of segs) {
+      const la = s.eq != null ? s.eq.length : s.del.length, lb = s.eq != null ? s.eq.length : s.ins.length;
+      if (p < x + la || (p === x + la && s.eq != null)) return s.eq != null ? y + (p - x) : y;
+      x += la; y += lb;
+    }
+    return y + (p - x);
+  };
+  const lineOf = (pos) => b.slice(0, pos).split('\n').length;
+  return ranges.map(([s, e]) => [lineOf(mapPos(startsA[Math.max(0, s - 1)] ?? a.length)), lineOf(mapPos(startsA[Math.max(0, e - 1)] ?? a.length))]);
+}
+// Apply the draft to the user's files in one go: per file, replay the logical changes (checkpoints) onto the
+// current text with a three-way merge (keeping whatever the user typed meanwhile), group them, and write the file
+// once. `label` names what is left after the last checkpoint. Removes the draft. Returns [{ file, changes, conflicts }].
+function publishDraft(p, { label, request = null } = {}) {
+  if (!hasDraft(p)) return [];
+  const meta = readJSON(draftMetaFile(p), { checkpoints: [] });
+  const out = [];
+  for (const f of draftChanged(p)) {
+    const d = readDoc(p, f);
+    let cur = d.current, prev = readText(draftStart(p, f)), groups = readGroups(p, f), conflicts = 0, n = 0;
+    const steps = meta.checkpoints.filter((c) => c.file === f);
+    steps.push({ label: label || 'Claude\u2019s edits', lines: null, request, text: readText(draftFile(p, f)) });
+    for (const c of steps) {
+      if (c.text === prev && !c.lines) continue;
+      const m = MDDiff.merge3(prev, c.text, cur);
+      conflicts += m.conflicts;
+      const same = m.text === c.text;
+      cur = m.text;
+      const lines = c.lines ? (same ? parseLines(c.lines) : mapLines(c.text, cur, parseLines(c.lines))) : null;
+      const r = groupText(d.base, cur, groups, { label: c.label, lines, request: c.request });
+      groups = r.groups;
+      n += r.n;
+      prev = c.text;
+    }
+    if (cur !== d.current) writeDoc(p, f, d.base, cur);
+    saveGroups(p, f, groups);
+    out.push({ file: f, changes: n, conflicts });
+  }
+  fs.rmSync(draftDir(p), { recursive: true, force: true });
+  return out;
 }
 function strip(h) { return { del: h.del, ins: h.ins, pre: h.pre, post: h.post }; }
 
@@ -560,7 +672,7 @@ function compileFingerprint(p, variant, compiler) {
 // opts.force: compile even when nothing changed since the last successful compile of this variant.
 function compileTex(p, f, { variant, baseline = false, force = false } = {}) {
   variant = variant || (baseline ? 'baseline' : 'clean');
-  if (!['clean', 'baseline', 'diff'].includes(variant)) throw httpErr(400, 'Unknown PDF variant');
+  if (!['clean', 'baseline', 'diff', 'draft'].includes(variant)) throw httpErr(400, 'Unknown PDF variant');
   checkFile(f);
   if (!f.endsWith('.tex')) return Promise.resolve({ ok: false, errors: [{ kind: 'error', message: 'Only .tex files can be compiled' }] });
   const requested = f;
@@ -580,10 +692,11 @@ function compileTex(p, f, { variant, baseline = false, force = false } = {}) {
     const lastFile = path.join(out, f.replace(/\.tex$/, '.last.json'));
     const fp = compileFingerprint(p, variant, c.name);
     const last = readJSON(lastFile, null);
-    if (!force && last && last.fp === fp && last.result.ok && fs.existsSync(path.join(dir, 'build', last.result.pdf)))
+    if (!force && variant !== 'draft' && last && last.fp === fp && last.result.ok && fs.existsSync(path.join(dir, 'build', last.result.pdf)))
       return { ...last.result, requested, cached: true, ms: 0 };
     const texs = listFiles(p).filter((x) => x.endsWith('.tex'));
-    const current = (x) => readText(filePath(p, x)) ?? '';
+    // the draft variant compiles Claude's draft copies (see publishDraft) into build/draft/
+    const current = (x) => (variant === 'draft' ? readText(draftFile(p, x)) : null) ?? readText(filePath(p, x)) ?? '';
     const old = (x) => readText(baselinePath(p, x)) ?? current(x);
     // Suggestions {++ ++}/{-- --} and instructions {>> <<} are not LaTeX: compile a cleaned copy
     // (suggestions applied, instructions removed) when any .tex file contains them, or for the other variants.
@@ -673,5 +786,6 @@ module.exports = {
   baselinePath, readBaseline, setBaseline, clearBaseline,
   listRequests, getRequest, saveRequest, deleteRequest,
   readGroups, groupChanges, deleteFile, restoreFile,
+  draftDir, hasDraft, draftChanged, startDraft, draftText, draftPush, draftCheckpoint, publishDraft, draftFile,
   pidAlive, watchStatus,
 };

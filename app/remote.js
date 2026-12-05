@@ -8,8 +8,8 @@
 // The remote chat uses the normal CLI after `cli.js connect <url> <token>` (see cli.js, remote mode):
 //   POST /api/remote/watch {project}            long poll (≤45 s): runs `cli.js watch` here and returns its output
 //   GET  /api/remote/files?project=…            the project's documents (current text)
-//   POST /api/remote/push {project,file,pulled,text}  upload an edited copy; merged into the current text, so it
-//                                               shows up as Claude's tracked changes
+//   POST /api/remote/push {project,file,pulled,text}  upload an edited copy into Claude's draft; the user's files
+//                                               change when the last request of the batch is done
 //   POST /api/remote/run {args}                 run one of the CLI commands below here and return its output
 const fs = require('fs');
 const path = require('path');
@@ -132,21 +132,15 @@ async function watch(p) {
 // ---------- files ----------
 function files(p) {
   L.requireProject(p);
-  return { projDir: L.projDir(p), files: L.listFiles(p).map((f) => ({ name: f, text: L.readDoc(p, f).current })) };
+  // while Claude is drafting, its copies (see L.publishDraft)
+  return { projDir: L.projDir(p), files: L.listFiles(p).map((f) => ({ name: f, text: L.draftText(p, f) })) };
 }
-// The remote chat edited its copy (`text`) of what it last downloaded (`pulled`). Apply its edits to the file as
-// it is now (the user may have typed meanwhile): a three-way merge. The accepted text is not touched, so the
-// edits show up as Claude's tracked changes.
+// The remote chat edited its copy (`text`) of what it last downloaded (`pulled`): merge that into the draft. The
+// user's files change only when the last request of the batch is done (L.publishDraft).
 function push(p, f, pulled, text) {
   L.requireProject(p);
   L.checkFile(f);
-  if (!L.listFiles(p).includes(f)) throw L.httpErr(404, `No file "${f}" in ${p} (the remote copy can only change existing files)`);
-  const d = L.readDoc(p, f);
-  const { text: merged, conflicts } = MDDiff.merge3(pulled, text, d.current);
-  if (merged !== d.current) {
-    L.writeDoc(p, f, d.base, merged);
-    Git.noteEdit(p);
-  }
+  const { text: merged, conflicts } = L.draftPush(p, f, pulled, text);
   return { text: merged, conflicts };
 }
 function run(args) {
