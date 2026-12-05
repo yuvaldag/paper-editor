@@ -294,7 +294,9 @@ body.resizing #pdfView, body.resizing #editorHost { pointer-events: none; }
 
 /* compile controls, errors, PDF pane */
 #texControls { display: flex; align-items: center; gap: 8px; }
-#pdfToggle.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+#workspace.pdf-only #editorHost { visibility: hidden; }
+#workspace.pdf-only #pdfPane { width: 100%; border-left: 0; }
+#workspace.pdf-only #pdfResizer { display: none; }
 #compileState { font-size: 12px; color: var(--muted); cursor: pointer; }
 #compileState.ok { color: var(--ok); }
 #compileState.bad { color: var(--danger); font-weight: 600; }
@@ -677,3 +679,6 @@ dialog [data-show-src=git] { margin: 2px 0 8px 24px; }
 #fileList .fdel { display: none; margin-left: 6px; padding: 0 5px; border: none; background: none; color: var(--muted, #888); font-size: 12px; cursor: pointer; border-radius: 4px; line-height: 1.4; }
 #fileList li:hover .fdel { display: inline-block; }
 #fileList .fdel:hover { color: #fff; background: #dc2626; }
+
+/* PDF only: the PDF takes the whole workspace (also in the narrow, stacked layout) */
+#workspace.with-pdf.pdf-only #pdfPane { top: 0; width: 100%; border: 0; }

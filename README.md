@@ -19,8 +19,8 @@ folder, so no server or account is involved apart from git remotes you choose to
 - **Figures shown inline**: markdown `![caption](fig.png){width=60%}` and LaTeX `\includegraphics` render
   in the editor, including PDF figures (converted with macOS `sips`). Paste or drag an image/PDF into the
   editor to save it in `figures/` and insert the right markdown or `figure` environment.
-- **Compile to PDF** with a real LaTeX compiler (Tectonic, latexmk or pdflatex). The PDF can be shown beside
-  the editor and is kept up to date: whenever the text changes (your edits, Claude's edits, accepted or
+- **Compile to PDF** with a real LaTeX compiler (Tectonic, latexmk or pdflatex). **Text / Both / PDF** in the toolbar shows the
+  text, the text and the PDF side by side, or only the PDF (double-click the PDF to jump to the text). The PDF is kept up to date: whenever the text changes (your edits, Claude's edits, accepted or
   rejected changes) it recompiles within a few seconds, even with the PDF pane closed. Errors are listed with clickable line numbers. Search the PDF with
   🔍 in its header (or ⌘F after clicking in the PDF); matches are highlighted and stepped through with Enter. ⤓ Download saves the PDF shown
   (clean, with changes, or the baseline's).

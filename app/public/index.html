@@ -42,7 +42,7 @@
       <span id="texControls" hidden>
         <span id="compileState"></span>
         <button id="compileBtn" class="primary" title="Compile with LaTeX (⌘⇧B)">▶ Compile PDF</button>
-        <button id="pdfToggle" class="ghost" title="Show the compiled PDF next to the editor (recompiles as you edit)">PDF</button><button id="paperTheme" class="ghost" title="Page color of the LaTeX view: click to switch between dark and light"></button>
+        <span class="seg" id="viewMode" title="What to show: the text, the text and the PDF side by side, or only the PDF (the PDF recompiles as the text changes)"><button data-vm="text" title="Only the text">Text</button><button data-vm="both" title="The text and the PDF side by side">Both</button><button data-vm="pdf" title="Only the PDF (double-click in it to jump to that place in the text)">PDF</button></span><button id="paperTheme" class="ghost" title="Page color of the LaTeX view: click to switch between dark and light"></button>
       </span>
       <span id="boxWrap">
         <button id="boxBtn" class="ghost" title="Put the selected lines in a colored box, or start a new box">▢ Box</button>

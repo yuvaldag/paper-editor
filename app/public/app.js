@@ -16,7 +16,7 @@ const S = {
   pdfVariant: 'clean', // 'clean' (default) or 'diff': the PDF with the changes since the baseline marked
   viewBaseline: false, // showing the baseline text itself (read-only) instead of the current text
   paperDark: localStorage.getItem('mds-paper') !== 'light', // LaTeX page color; dark unless switched
-  pdfOpen: localStorage.getItem('mds-pdf') === '1', compiling: false, compileAgain: false, compileT: null, lastCompile: null,
+  pdfOpen: ['1', 'only'].includes(localStorage.getItem('mds-pdf')), pdfOnly: localStorage.getItem('mds-pdf') === 'only', compiling: false, compileAgain: false, compileT: null, lastCompile: null,
 };
 const isTex = () => !!S.file && S.file.endsWith('.tex');
 
@@ -1086,9 +1086,11 @@ function renderTexControls() {
   const tex = isTex();
   $('#boxWrap').hidden = tex;
   $('#texControls').hidden = !tex;
-  $('#pdfToggle').classList.toggle('on', S.pdfOpen);
+  const vm = !S.pdfOpen ? 'text' : S.pdfOnly ? 'pdf' : 'both';
+  document.querySelectorAll('#viewMode button').forEach((b) => b.classList.toggle('on', b.dataset.vm === vm));
   $('#pdfPane').hidden = !(tex && S.pdfOpen);
   $('#workspace').classList.toggle('with-pdf', tex && S.pdfOpen);
+  $('#workspace').classList.toggle('pdf-only', tex && S.pdfOpen && S.pdfOnly);
   if (!tex) $('#texErrors').hidden = true;
   renderPdfHead();
 }
@@ -1114,15 +1116,21 @@ $('#pdfVariant').addEventListener('click', (e) => {
   S.lastCompile = null;
   S.pdfShown = null;
   renderPdfHead();
-  if (!S.pdfOpen) { S.pdfOpen = true; localStorage.setItem('mds-pdf', '1'); renderTexControls(); }
+  if (!S.pdfOpen) setViewMode('both');
   compile();
 });
-$('#pdfToggle').onclick = () => {
-  S.pdfOpen = !S.pdfOpen;
-  localStorage.setItem('mds-pdf', S.pdfOpen ? '1' : '0');
+// Text only / text and PDF side by side / PDF only (remembered in this browser).
+function setViewMode(vm) {
+  S.pdfOpen = vm !== 'text';
+  S.pdfOnly = vm === 'pdf';
+  try { localStorage.setItem('mds-pdf', vm === 'text' ? '0' : vm === 'pdf' ? 'only' : '1'); } catch {}
   renderTexControls();
   if (S.pdfOpen && !(S.lastCompile && S.lastCompile.pdf)) compile();
-};
+}
+$('#viewMode').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) setViewMode(b.dataset.vm);
+});
 $('#compileBtn').onclick = () => compile({ force: true });
 
 // ---------- the PDF pane: pdf.js viewer + SyncTeX (double-click the PDF -> text; Find cursor -> PDF) ----------
@@ -1147,6 +1155,7 @@ const synctexUrl = (q) => `${P()}/synctex?pdf=${enc(S.lastCompile.pdf)}&${new UR
 // Double-click in the PDF: open the file at that line (in the baseline PDF: the baseline's text).
 async function pdfToSource(page, x, y) {
   if (!S.lastCompile || !S.lastCompile.pdf) return;
+  if (S.pdfOnly) setViewMode('both'); // show the text to jump to
   let r;
   try { r = await api('GET', synctexUrl({ page, x: x.toFixed(2), y: y.toFixed(2) })); }
   catch (e) { return toast(e.status === 404 ? 'No text found at that spot.' : e.message); }
