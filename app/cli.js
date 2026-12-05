@@ -23,6 +23,9 @@
 //                                             answer a smart-search request: [{"quote": "...", "why": "..."}, ...]
 //   node app/cli.js requests <project>        list open requests
 //   node app/cli.js list                      list projects and their watch status
+//   node app/cli.js connect <url> <token>     remote mode: work on the projects of a paper editor on another computer
+//                                             through its tunnel (☁ Remote in the app); disconnect: back to local
+//   node app/cli.js pull|push <project>       remote mode: download the project's files / upload your edits
 //   node app/cli.js serve                     start the web server in the background if it isn't running
 
 const http = require('http');
@@ -193,8 +196,134 @@ function watch(p) {
   }, 1000);
 }
 
+// ---------------- remote mode ----------------
+// On another machine (e.g. a cloud Claude Code session): `connect <url> <token>` saves the tunnel address of the
+// user's paper editor (☁ Remote in the app), and from then on the commands work through it. The project's files
+// are copied to ~/paper-editor-remote/<project>/; edit them there. Edits are uploaded before group / compile /
+// done / message / results (or with `push`) and show up in the user's editor as tracked changes.
+const os = require('os');
+const fs = require('fs');
+const REMOTE_CONF = path.join(os.homedir(), '.paper-editor-remote.json');
+const readRemote = () => { try { return JSON.parse(fs.readFileSync(REMOTE_CONF, 'utf8')); } catch { return null; } };
+const mirrorDir = (p) => path.join(os.homedir(), 'paper-editor-remote', p);
+async function rcall(conf, method, route, body) {
+  let res;
+  try {
+    res = await fetch(conf.url.replace(/\/+$/, '') + route, {
+      method,
+      headers: { authorization: `Bearer ${conf.token}`, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(90000),
+    });
+  } catch (e) {
+    die(`Cannot reach the paper editor at ${conf.url} (${e.message}). The user's computer may be asleep or the tunnel stopped; ask the user for the current address and token (☁ Remote in the app), then: ${CLI} connect <url> <token>`);
+  }
+  const t = await res.text();
+  let j;
+  try { j = JSON.parse(t); } catch { j = { error: t.slice(0, 300) }; }
+  if (res.status === 401) die(`The paper editor refused the token. Ask the user for the current one (☁ Remote in the app), then: ${CLI} connect <url> <token>`);
+  if (!res.ok) die(j.error || `HTTP ${res.status}`);
+  return j;
+}
+function rmirror(p) {
+  const dir = mirrorDir(p), snap = path.join(dir, '.pulled');
+  return { dir, snap, file: (f) => path.join(dir, f), pulled: (f) => path.join(snap, f) };
+}
+function rwrite(file, text) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); }
+// Upload edited copies (each compared with what was last downloaded).
+async function rpush(conf, p, { quiet = false } = {}) {
+  const m = rmirror(p);
+  if (!fs.existsSync(m.snap)) return 0;
+  let n = 0;
+  for (const f of fs.readdirSync(m.snap)) {
+    if (!fs.existsSync(m.file(f))) continue;
+    const pulled = fs.readFileSync(m.pulled(f), 'utf8'), text = fs.readFileSync(m.file(f), 'utf8');
+    if (text === pulled) continue;
+    const r = await rcall(conf, 'POST', '/api/remote/push', { project: p, file: f, pulled, text });
+    rwrite(m.file(f), r.text);
+    rwrite(m.pulled(f), r.text);
+    n++;
+    if (!quiet) console.log(`Uploaded your edits to ${f}.${r.conflicts ? ` ${r.conflicts} of them clashed with the user's own edits there and were not applied; re-read ${m.file(f)} and redo them if still needed.` : ''}`);
+  }
+  return n;
+}
+async function rpull(conf, p) {
+  const m = rmirror(p);
+  const r = await rcall(conf, 'GET', `/api/remote/files?project=${encodeURIComponent(p)}`);
+  for (const x of r.files) { rwrite(m.file(x.name), x.text); rwrite(m.pulled(x.name), x.text); }
+  return { ...r, dir: m.dir };
+}
+const rfix = (text, server, p) => {
+  let t = String(text || '');
+  if (server.cli) t = t.split(server.cli).join(__filename);
+  if (server.projDir) t = t.split(server.projDir).join(mirrorDir(p));
+  return t;
+};
+async function remoteMain(conf, cmd, args) {
+  const p = args[0];
+  switch (cmd) {
+    case 'watch': {
+      if (!p) die('Usage: watch <project>');
+      await rpush(conf, p);
+      let r;
+      do r = await rcall(conf, 'POST', '/api/remote/watch', { project: p }); while (!r.done);
+      const pulled = await rpull(conf, p);
+      console.log(rfix(r.output, r, p));
+      console.log(`REMOTE MODE — you are connected to the user's paper editor through a tunnel. Your copies of the
+project's files are in ${pulled.dir}/ (${pulled.files.map((f) => f.name).join(', ')}); read and edit them there,
+never anything else. Your edits are uploaded automatically when you run group, compile, done, message or results
+(or upload them yourself with: ${CLI} push ${q(p)}). They appear in the user's editor as tracked changes.`);
+      return;
+    }
+    case 'pull': {
+      if (!p) die('Usage: pull <project>');
+      await rpush(conf, p);
+      const r = await rpull(conf, p);
+      console.log(`Downloaded ${r.files.map((f) => f.name).join(', ')} to ${r.dir}/`);
+      return;
+    }
+    case 'push': {
+      if (!p) die('Usage: push <project>');
+      const n = await rpush(conf, p);
+      if (!n) console.log('Nothing to upload: your copies are unchanged.');
+      return;
+    }
+    case 'list': case 'requests': case 'done': case 'group': case 'message': case 'compile': case 'results': {
+      if (p && cmd !== 'list') await rpush(conf, p);
+      let a = args;
+      const fi = a.indexOf('--file');
+      if (cmd === 'results' && fi >= 0) a = [...a.slice(0, fi), fs.readFileSync(path.resolve(a[fi + 1]), 'utf8'), ...a.slice(fi + 2)];
+      const r = await rcall(conf, 'POST', '/api/remote/run', { args: [cmd, ...a] });
+      const server = { cli: r.cli, projDir: p ? path.join(path.dirname(path.dirname(r.cli)), 'projects', p) : null };
+      if (r.stdout) process.stdout.write(rfix(r.stdout, server, p));
+      if (r.stderr) process.stderr.write(rfix(r.stderr, server, p));
+      process.exitCode = r.code;
+      return;
+    }
+    default:
+      die(`"${cmd}" is not available in remote mode. Available: connect, disconnect, watch, pull, push, list, requests, done, group, message, compile, results.`);
+  }
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
+  if (cmd === 'connect') {
+    const [url, token] = args;
+    if (!url || !token) die('Usage: connect <url> <token>   (both are shown under ☁ Remote in the paper editor)');
+    const conf = { url: url.trim(), token: token.trim() };
+    const r = await rcall(conf, 'GET', '/api/remote/ping');
+    fs.writeFileSync(REMOTE_CONF, JSON.stringify(conf), { mode: 0o600 });
+    console.log(`Connected to the paper editor at ${conf.url}. Projects: ${r.projects.join(', ') || '(none)'}.
+From now on the commands of this CLI work remotely. Next: run with run_in_background ->  ${CLI} watch "<project>"`);
+    return;
+  }
+  if (cmd === 'disconnect') {
+    try { fs.unlinkSync(REMOTE_CONF); } catch {}
+    console.log('Disconnected: the CLI works on local projects again.');
+    return;
+  }
+  const conf = process.env.PAPER_EDITOR_LOCAL ? null : readRemote(); // the server's own runs are always local
+  if (conf) return remoteMain(conf, cmd, args);
   switch (cmd) {
     case 'create': {
       const p = args[0] || die('Usage: create <project> [--git <url>]');

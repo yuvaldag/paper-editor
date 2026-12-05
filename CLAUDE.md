@@ -40,6 +40,15 @@ text with context, comment) and the steps:
 
 If the watcher prints that another watcher took over, stop — another chat is watching.
 
+## Remote mode (the editor runs on the user's computer, you don't)
+If the user gives you `connect <url> <token>` (from ☁ Remote in their app), you are working remotely, e.g. from
+a cloud session. Run `node app/cli.js connect <url> <token>` once. After that the commands above work the same
+way through the user's tunnel. The project files are copies in `~/paper-editor-remote/<project>/`: read and edit
+those. Your edits are uploaded when you run `group`, `compile`, `done`, `message` or `results`, or explicitly with
+`node app/cli.js push "X"`; `pull` downloads the latest text. The watch output says all of this again.
+If a command says the editor can't be reached or the token is refused, ask the user for the current address and
+token (they change each time remote access is restarted) instead of retrying in a loop.
+
 ## Boxes in markdown
 To put content in a colored box (definitions, algorithms, theorems, remarks), use a fenced block —
 never `>` blockquotes:

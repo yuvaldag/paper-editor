@@ -7,6 +7,7 @@ const L = require('./lib');
 const { execFile } = require('child_process');
 const Git = require('./git');
 const Synctex = require('./synctex');
+const Remote = require('./remote');
 
 const PUBLIC = path.join(__dirname, 'public');
 const MIME = {
@@ -134,6 +135,23 @@ async function handleApi(req, res, parts, url) {
   const m = req.method;
 
   if (parts[1] === 'ping') return send(res, 200, { ok: true, app: 'paper-editor' });
+
+  // Remote access (see remote.js). /api/tunnel: start / stop the tunnel (only from this computer).
+  if (parts[1] === 'tunnel') {
+    if (m === 'GET') return send(res, 200, Remote.status());
+    if (parts[2] === 'start' && m === 'POST') return send(res, 200, await Remote.start());
+    if (parts[2] === 'stop' && m === 'POST') return send(res, 200, Remote.stop());
+  }
+  if (parts[1] === 'remote') {
+    if (parts[2] === 'ping') return send(res, 200, { ok: true, app: 'paper-editor', projects: L.listProjects() });
+    if (parts[2] === 'watch' && m === 'POST') { const b = await readBody(req); return send(res, 200, await Remote.watch(str(b.project))); }
+    if (parts[2] === 'files' && m === 'GET') return send(res, 200, Remote.files(url.searchParams.get('project') || ''));
+    if (parts[2] === 'push' && m === 'POST') {
+      const b = await readBody(req);
+      return send(res, 200, Remote.push(str(b.project), str(b.file), str(b.pulled, 30e6), str(b.text, 30e6)));
+    }
+    if (parts[2] === 'run' && m === 'POST') { const b = await readBody(req); return send(res, 200, await Remote.run(b.args)); }
+  }
   if (parts[1] === 'compiler') { const c = L.findCompiler(); return send(res, 200, { name: c ? c.name : null }); }
 
   if (parts[1] === 'projects' && parts.length === 2) {
@@ -437,6 +455,11 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    // Through the tunnel: only the remote API, and only with the token.
+    if (Remote.isRemote(req)) {
+      if (parts[0] !== 'api' || parts[1] !== 'remote') return send(res, 404, { error: 'not found' });
+      if (!Remote.tokenOk(req)) return send(res, 401, { error: 'Missing or wrong token. Get the current one from the ☁ Remote dialog in the paper editor.' });
+    }
     if (parts[0] === 'api') await handleApi(req, res, parts, url);
     else serveStatic(url.pathname, res);
   } catch (e) {

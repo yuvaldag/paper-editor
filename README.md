@@ -43,12 +43,28 @@ folder, so no server or account is involved apart from git remotes you choose to
   automatically. Merge conflicts are handed to Claude, whose merge you review and approve before it is
   committed and pushed.
 
+## Working with a Claude session on another computer (☁ Remote)
+
+A Claude Code session that does not run on your computer (a cloud session, a remote machine) can also watch a
+project. Click **☁ Remote** in the sidebar and **Start remote access**: the app opens a temporary public address
+to itself with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/do-more-with-tunnels/trycloudflare/)
+(`brew install cloudflared`) and creates a secret token. Copy the prompt the dialog shows into the remote session.
+That session clones this repository, runs `node app/cli.js connect <url> <token>`, and from then on watches
+the project as usual; it edits copies of the files, and its edits reach you as tracked changes (merged with
+whatever you typed meanwhile).
+
+Through the public address only the remote-chat commands can be reached, and only with the token; the editor
+itself stays local. The address and token change every time remote access is started, and it stops when you
+click **Stop remote access** or the server stops. Your computer must stay awake. Cloud sessions need network
+access to `*.trycloudflare.com` and github.com.
+
 ## Requirements
 
 - [Node.js](https://nodejs.org) 18 or newer. There are no npm dependencies to install for running the app.
 - Optional, for PDFs: [Tectonic](https://tectonic-typesetting.github.io) (`brew install tectonic`)
   or a TeX distribution providing `latexmk` / `pdflatex`.
 - Optional, for sync: `git`, with SSH keys or a credential helper for your remote.
+- Optional, for ☁ Remote: `cloudflared`.
 
 ## Getting started
 

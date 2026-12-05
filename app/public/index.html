@@ -10,7 +10,7 @@
 <body>
 <div id="app">
   <aside id="sidebar">
-    <div class="brand">Paper Editor</div>
+    <div class="brand">Paper Editor <button id="remoteBtn" class="ghost" title="Remote access: let a Claude Code session on another computer (e.g. in the cloud) watch your projects">☁ Remote</button></div>
     <div class="section-title">Projects <button id="newProject" class="icon" title="New project">+</button></div>
     <ul id="projectList" class="nav"></ul>
     <div class="section-title" id="filesTitle">Files <span class="ft-btns"><button id="baselineBtn" class="icon" hidden>⇆</button><button id="newFile" class="icon" title="New file">+</button></span></div>
@@ -133,6 +133,30 @@
   </div>
 </div>
 <div id="toast" hidden></div>
+
+<dialog id="remoteDlg">
+  <form method="dialog">
+    <h3>☁ Remote access</h3>
+    <p class="hint">Lets a Claude Code session that runs elsewhere (a cloud session, another computer) watch your projects.
+      A temporary public address is opened to this app with <code>cloudflared</code>; it only accepts the remote-chat
+      commands, and only with the secret token below. Stop it when you are done. This computer must stay awake.</p>
+    <div id="remoteState" class="rm-state"></div>
+    <div id="remoteInfo" hidden>
+      <label class="field">Project for the remote chat<select id="remoteProject"></select></label>
+      <label class="field">Paste this into the remote Claude Code session
+        <textarea id="remotePrompt" rows="9" readonly spellcheck="false"></textarea></label>
+      <p class="hint">Cloud sessions: the session's environment needs network access to <code>*.trycloudflare.com</code>
+        (e.g. “Full” network access), and to github.com to clone the app. The address and token change every time
+        remote access is started.</p>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" id="remoteStop" class="danger ghost" hidden>Stop remote access</button>
+      <button type="button" id="remoteCopy" class="ghost" hidden>Copy</button>
+      <button type="button" id="remoteStart" class="primary">Start remote access</button>
+      <button value="cancel" class="ghost" formnovalidate>Close</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="projDlg">
   <form method="dialog">

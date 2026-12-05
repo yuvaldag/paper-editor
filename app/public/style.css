@@ -377,6 +377,13 @@ button:disabled { opacity: .5; cursor: default; }
 @media (prefers-color-scheme: dark) { #mergeBar { background: #3a1717; color: #fecaca; border-color: #5b2121; } }
 dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 18px 20px; width: min(520px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
 dialog::backdrop { background: rgba(0,0,0,.35); }
+#remoteBtn { font-size: 11px; font-weight: 500; padding: 1px 7px; margin-left: 6px; vertical-align: middle; }
+#remoteBtn.on { color: #fff; background: #16a34a; border-color: #16a34a; }
+#remoteDlg { width: min(640px, 94vw); }
+#remoteDlg textarea { width: 100%; font: 12px/1.45 var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; resize: vertical; }
+#remoteDlg .rm-state { font-size: 13px; margin: 8px 0; }
+#remoteDlg .rm-state b.on { color: #16a34a; }
+#remoteDlg .rm-state code { font-size: 12px; word-break: break-all; }
 dialog h3 { margin: 0 0 12px; }
 dialog .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 12px; color: var(--muted); }
 dialog .field.inline { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px; }

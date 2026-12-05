@@ -1675,6 +1675,63 @@ $('#fileList').onclick = (e) => {
   if (li && e.target.closest('.fdel')) return deleteFile(li.dataset.f);
   if (li && !S.renaming && li.dataset.f !== S.file) openFile(li.dataset.f);
 };
+// ---------------- ☁ Remote access (server: remote.js) ----------------
+const remoteDlg = $('#remoteDlg');
+let remoteSt = null;
+const REPO_URL = 'https://github.com/yuvaldag/paper-editor';
+function remotePrompt(st, proj) {
+  return `Clone ${REPO_URL} (if it isn't here yet) and help me with my paper project "${proj}" through my paper editor, which runs on my computer.
+Read paper-editor/CLAUDE.md for the protocol. Connect to my editor once with:
+  node paper-editor/app/cli.js connect ${st.url} ${st.token}
+then watch the project (run it in the background, as CLAUDE.md says):
+  node paper-editor/app/cli.js watch "${proj}"
+Edit only the copies of the project's files that the watch output points to; your edits reach me as tracked changes.`;
+}
+function renderRemote() {
+  const st = remoteSt || {};
+  $('#remoteBtn').classList.toggle('on', !!st.running);
+  $('#remoteBtn').title = st.running ? `Remote access is on: ${st.url}` : 'Remote access: let a Claude Code session on another computer (e.g. in the cloud) watch your projects';
+  if (!remoteDlg.open) return;
+  const el = $('#remoteState');
+  if (!st.installed) el.innerHTML = 'cloudflared is not installed. Install it with <code>brew install cloudflared</code>, then try again.';
+  else if (st.starting) el.textContent = 'Starting…';
+  else if (st.running) el.innerHTML = `<b class="on">● On</b> since ${new Date(st.startedAt).toLocaleTimeString()} · <code>${esc(st.url)}</code>`;
+  else el.innerHTML = st.error ? `Off · <span class="muted">${esc(st.error)}</span>` : 'Off';
+  $('#remoteInfo').hidden = !st.running;
+  $('#remoteStop').hidden = $('#remoteCopy').hidden = !st.running;
+  $('#remoteStart').hidden = !!st.running;
+  $('#remoteStart').disabled = !!st.starting;
+  if (st.running) {
+    const sel = $('#remoteProject');
+    const names = S.projects ? S.projects.map((x) => x.name) : [];
+    if (sel.options.length !== names.length) sel.innerHTML = names.map((n) => `<option>${esc(n)}</option>`).join('');
+    if (!sel.dataset.touched && S.project) sel.value = S.project;
+    $('#remotePrompt').value = remotePrompt(st, sel.value || S.project || '<project>');
+  }
+}
+async function refreshRemote() {
+  try { remoteSt = await api('GET', '/api/tunnel'); } catch {}
+  renderRemote();
+}
+$('#remoteBtn').onclick = async () => { remoteDlg.showModal(); await refreshRemote(); };
+$('#remoteProject').onchange = () => { $('#remoteProject').dataset.touched = '1'; renderRemote(); };
+$('#remoteStart').onclick = async () => {
+  remoteSt = { ...(remoteSt || {}), starting: true, installed: true };
+  renderRemote();
+  try { remoteSt = await api('POST', '/api/tunnel/start'); } catch (x) { toast(x.message, 7000); await refreshRemote(); }
+  renderRemote();
+};
+$('#remoteStop').onclick = async () => {
+  if (!confirm('Stop remote access? The remote chat loses its connection; the next start gives a new address and token.')) return;
+  try { remoteSt = await api('POST', '/api/tunnel/stop'); } catch (x) { toast(x.message); }
+  renderRemote();
+};
+$('#remoteCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('#remotePrompt').value); toast('Copied. Paste it into the remote Claude Code session.'); }
+  catch { $('#remotePrompt').select(); document.execCommand('copy'); toast('Copied.'); }
+};
+refreshRemote();
+
 // ---------------- panes: show / hide and drag to resize (remembered in this browser) ----------------
 const LAYOUT_KEY = 'mds-layout';
 const layout = (() => {
