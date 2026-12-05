@@ -1738,8 +1738,9 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
     if (!info || (!info.label && info.n < 2)) return BTN.hunk;
     const lbl = info.label ? `<span class="lbl group" title="${escHtml(info.label)}">${escHtml(info.label)}</span>` : '<span class="lbl">Claude</span>';
     const parts = info.n > 1 ? `<span class="parts">place ${info.place} of ${info.n}</span>` : '';
-    const all = info.n > 1 ? ' all' : '';
-    return `${lbl}${parts}<button data-act="accept" class="ok">✓ Accept${all}</button><button data-act="reject" class="no">✕ Reject${all}</button>`;
+    if (info.n < 2) return `${lbl}<button data-act="accept" class="ok">✓ Accept</button><button data-act="reject" class="no">✕ Reject</button>`;
+    // several places: the whole change, or only this place
+    return `${lbl}${parts}<button data-act="accept" class="ok" title="Accept the change in all ${info.n} places">✓ All</button><button data-act="reject" class="no" title="Reject the change in all ${info.n} places">✕ All</button><span class="sep"></span><button data-act="accept-one" class="ok one" title="Accept only this place">✓ Here</button><button data-act="reject-one" class="no one" title="Reject only this place">✕ Here</button>`;
   }
   function baseTipHTML(idx) {
     const v = view.state.field(baselineField, false);
@@ -1758,9 +1759,9 @@ function create(parent, { onChange, onSelection, onResolve, onSendNote, assetUrl
   tip.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || !tipTarget) return;
-    const t = tipTarget, accept = b.dataset.act === 'accept';
+    const t = tipTarget, accept = b.dataset.act === 'accept' || b.dataset.act === 'accept-one';
     hideTip();
-    if (t.kind === 'hunk') { if (onResolve) onResolve(t.idx, accept); return; }
+    if (t.kind === 'hunk') { if (onResolve) onResolve(t.idx, accept, /-one$/.test(b.dataset.act)); return; }
     if (t.kind === 'base') { api.revertBaseline(t.idx); return; }
     const m = findMarks(view.state.doc.toString()).find((x) => x.from === t.from);
     if (!m) return;

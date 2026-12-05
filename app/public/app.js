@@ -22,7 +22,7 @@ const isTex = () => !!S.file && S.file.endsWith('.tex');
 
 const ed = MDEditor.create($('#editorHost'), {
   onChange: onUserEdit,
-  onResolve: (idx, accept) => resolveHunk(idx, accept),
+  onResolve: (idx, accept, one) => resolveHunk(idx, accept, { one }),
   // the logical change a hunk belongs to: all its hunks, its label, and which place this is
   hunkInfo: (idx) => {
     const u = S.unitOf && S.unitOf.get(idx);
@@ -933,11 +933,14 @@ function buildUnits() {
   S.unitOf = new Map();
   for (const u of S.units) for (const i of u.idxs) S.unitOf.set(i, u);
 }
-async function resolveHunk(idx, accept) {
+// one: only this place of a change made in several places (the rest of the change stays to review)
+async function resolveHunk(idx, accept, { one = false } = {}) {
   await flushSave();
   if (!S.segments) return;
-  const u = idx === -1 ? null : S.unitOf && S.unitOf.get(idx);
+  const u = idx === -1 || one ? null : S.unitOf && S.unitOf.get(idx);
   const at = idx === -1 ? null : u ? u.pos : (S.hunks.find((h) => h.idx === idx) || {}).pos;
+  const whole = one && S.unitOf && S.unitOf.get(idx); // the change this place belongs to
+  const keep = whole && whole.idxs.length > 1 ? { key: whole.key, place: Math.max(0, whole.idxs.indexOf(idx)) } : null;
   const out = MDDiff.resolve(S.segments, u ? u.idxs : idx, accept);
   const base = accept ? out : S.doc.base;
   const current = accept ? S.doc.current : out;
@@ -948,7 +951,10 @@ async function resolveHunk(idx, accept) {
   }
   await loadFile();
   scheduleCompile();
-  if (at != null) goToChangeAfter(at); // one by one: continue with the next change
+  // one place of a change: stay on that change (its other places); otherwise continue with the next change
+  const same = keep && S.units.find((x) => x.key === keep.key);
+  if (same) focusChange(same, Math.min(keep.place, same.places.length - 1));
+  else if (at != null) goToChangeAfter(at);
 }
 // The first change at or after `pos` (wrapping around), highlighted with its accept / reject bar open.
 function goToChangeAfter(pos) {
@@ -977,6 +983,14 @@ async function resolveCurrent(accept) {
   if (!u) return S.units.length && focusChange(S.units[0]); // first press: show which change is next
   await resolveHunk(u.idxs[0], accept);
 }
+// Accept / reject only the place of the change that is shown (the other places stay to review).
+async function resolvePlace(accept) {
+  const u = currentChange();
+  if (!u) return;
+  await resolveHunk(u.idxs[S.unitPlace] ?? u.idxs[0], accept, { one: true });
+}
+$('#acceptPlace').onclick = () => resolvePlace(true);
+$('#rejectPlace').onclick = () => resolvePlace(false);
 // The places of one logical change, one after the other.
 $('#changePlaces').onclick = () => {
   const u = currentChange();
@@ -1004,6 +1018,7 @@ function renderChangePos() {
   $('#changeLabel').title = u && u.label ? u.label : '';
   const pl = $('#changePlaces');
   pl.hidden = !u || u.places.length < 2;
+  $('#placeBtns').hidden = pl.hidden;
   if (u) pl.textContent = `📍 place ${S.unitPlace + 1} of ${u.places.length} ›`;
 }
 
