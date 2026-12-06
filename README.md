@@ -59,6 +59,11 @@ itself stays local. The address and token change every time remote access is sta
 click **Stop remote access** or the server stops. Your computer must stay awake. Cloud sessions need network
 access to `*.trycloudflare.com` and github.com.
 
+The same from a terminal, without opening the app: `./remote-tunnel.sh [project]` starts the editor if needed
+(port `MD_STUDIO_PORT`, else 4478), opens the tunnel, keeps the Mac awake while it is open (`caffeinate`), and
+prints and copies the prompt. `./remote-tunnel.sh --status` shows whether it is on (and the prompt again);
+`./remote-tunnel.sh --stop` closes it.
+
 ## Requirements
 
 - [Node.js](https://nodejs.org) 18 or newer. There are no npm dependencies to install for running the app.
