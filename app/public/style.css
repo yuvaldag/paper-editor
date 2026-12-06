@@ -708,3 +708,5 @@ dialog [data-show-src=git] { margin: 2px 0 8px 24px; }
 .pv-link { position: absolute; display: block; z-index: 2; cursor: pointer; border-radius: 2px; }
 .pv-link:hover { background: rgba(37, 99, 235, .14); box-shadow: 0 0 0 1px rgba(37, 99, 235, .45); }
 #placesList .pl-ctx { overflow: hidden; text-overflow: ellipsis; opacity: .95; } #placesList .pl-ctx del { margin: 0 1px; } #placesList .pl-ctx ins { font-weight: 600; margin: 0 1px; }
+#gotoBtn { white-space: nowrap; }
+#gotoInput { width: 80px; font: inherit; font-size: 13px; padding: 3px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--panel); color: var(--text); outline: none; }

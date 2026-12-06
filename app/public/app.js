@@ -1123,7 +1123,43 @@ $('#editorHost').addEventListener('keydown', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'b' && isTex()) { e.preventDefault(); compile(); }
+  if (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'g' && S.doc) { e.preventDefault(); openGoto(); }
 });
+
+// ---------------- go to line (↧ Line, Ctrl+G) ----------------
+function openGoto() {
+  const i = $('#gotoInput');
+  const n = ed.view.state.doc.lines, cur = ed.view.state.doc.lineAt(ed.getSelection().from).number;
+  i.placeholder = `1–${n}`;
+  i.title = `Line number (1–${n}; you are on line ${cur}), then Enter. Esc cancels.`;
+  i.value = '';
+  $('#gotoBtn').hidden = true;
+  i.hidden = false;
+  i.focus();
+}
+function closeGoto() {
+  $('#gotoInput').hidden = true;
+  $('#gotoBtn').hidden = false;
+}
+function gotoLine(n) {
+  const doc = ed.view.state.doc;
+  const line = doc.line(Math.max(1, Math.min(doc.lines, n)));
+  ed.goTo(line.from);
+  ed.view.focus();
+  // the PDF follows (when it is shown)
+  if (isTex() && S.pdfOpen && !S.viewBaseline) { followLine = line.number; showLineInPdf(line.number, { quiet: true }); }
+}
+$('#gotoBtn').onclick = () => S.doc && openGoto();
+$('#gotoInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); closeGoto(); ed.view.focus(); }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const n = parseInt($('#gotoInput').value, 10);
+    closeGoto();
+    if (Number.isFinite(n)) gotoLine(n);
+  }
+});
+$('#gotoInput').addEventListener('blur', () => setTimeout(closeGoto, 100));
 
 // ---------------- LaTeX: compile to PDF ----------------
 // Page color of the LaTeX view (the paper look): dark by default, light on request; remembered in this browser.

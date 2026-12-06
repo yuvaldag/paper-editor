@@ -36,6 +36,7 @@ folder, so no server or account is involved apart from git remotes you choose to
   remembered in this browser.
 - **Files**: + creates a file, double-click renames it, and ✕ (on hover) deletes it. A deleted file goes to the
   project's `.collab/trash/`, and the notice offers Undo.
+- **Go to line**: ↧ Line in the toolbar (or Ctrl+G), type the line number, Enter. The PDF follows.
 - **Outline**: sections and subsections (markdown and LaTeX) at the bottom of the sidebar; click to jump
   (with the PDF pane open, the PDF jumps to the same section).
 - **Messages from Claude**: a chat can ask you something or flag an issue, optionally pinned to a passage.
